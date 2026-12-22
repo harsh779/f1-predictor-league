@@ -7,14 +7,17 @@ Nothing goes to production before it has passed in the test environment.
 Create separate copies of everything, so a mistake cannot reach players:
 
 - a second database, filled from a backup with `scripts/restore-backup.js`
-- a second f1-live-api and a second app service that deploy from the `staging` branch
+- a second app service with `F1_TIMING_API=embedded`, which deploys from a branch that is not `main`
 - a second Google OAuth client with the test address as its redirect: `<APP_URL>/auth/google/callback`
 - a Discord webhook for a private test channel, or none
+
+It exists on Render as `f1-league-test`, and is paused when nobody tests, because it shares the free hours with the live app.
 
 ## Settings
 
 `.env.example` lists every setting. In production the app refuses to start without `JWT_SECRET` and `F1_TIMING_API`.
-Set the same key in the app's `F1_TIMING_API_KEY` and the data service's `API_KEYS`: requests with a key have a much higher limit.
+If the data service runs separately, set the same key in the app's `F1_TIMING_API_KEY` and the data service's `API_KEYS`:
+requests with a key have a much higher limit.
 Keep secrets only in the hosting service's settings.
 
 ## One service for both
@@ -29,20 +32,22 @@ or in a folder next to this one. Both can share a database, because their tables
 - Formula 1 refuses some hosting companies. On 22 December 2026 it accepted Render without a proxy and refused Northflank.
 - Render gives a workspace 750 free hours a month, and an always-on service uses up to 744. Other free services in the same
   workspace share those hours. When they run out, Render stops all of them until the next month.
-- Both together used about 195 MB of memory in simulated weekends. A real live session has not been measured.
+- Both together used about 190 MB of 512 MB and about 3% of a processor core on Render's free service, in a simulated race with
+  120 viewers (`test/load`). A real live session has not been measured.
 
 ## Release
 
-1. Merge to `staging`. CI must be green.
+1. Push to the branch of the test environment. CI must be green.
 2. Check the test environment: sign in, submit picks, open every screen, score a race in Admin.
 3. Download a full backup from production. For a release that changes the database, also download the exact database from Turso
    and rehearse on that copy: it can hold tables that the app does not know.
 4. Stop the old app before the new one starts, so that no pick is written to the old tables after the conversion.
-   Do this outside a race weekend. Then deploy f1-live-api to production, then the app. The app needs the data service's version 4 or later.
-5. Check `/healthz`, the standings and Admin.
+   Only needed when the conversion below has not run yet, or when a release says so. Never release during a race weekend.
+5. Merge to `main`. Render deploys it without an interruption.
+6. Check `/healthz`, the standings and Admin.
 
-The first start of version 9 converts the 2026 database once, in a single transaction. If anything is unexpected, nothing is
-changed and the app stops with the reason.
+The first start of version 9 converted the 2026 database once, in a single transaction, on 22 December 2026. If anything is
+unexpected in a conversion, nothing is changed and the app stops with the reason.
 
 ## Go back
 

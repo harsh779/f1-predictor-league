@@ -68,3 +68,19 @@ source would have discarded all of that for no benefit.
 **Never score an old 2026 race automatically.** It could change final standings after the season. An administrator decides.
 
 **Keep the web app free of a build step.** Native modules keep deployment simple. Rejected: a framework, because the app has few screens.
+
+## 2026-12-22: One free service for the app and its data
+
+**Run f1-live-api inside the app's Render service.** Formula 1 refuses the previous host and its proxies, and accepts Render. Render's free hours cover one service that is always on, not two. Rejected: a paid second service, a computer at home that must stay on, another company's data, and more proxies.
+
+**Pin f1-live-api to one commit.** A change there reaches players only through a tested release of this app. Rejected: following its main branch.
+
+## 2026-12-22: Conversion of the live database
+
+**Rename old tables that are in the way, never fail on them and never drop their data.** The live database held a table of release 1.0 that the app's own backup did not contain, so the first release attempt stopped. Rehearse on an exact copy of the database, not only on a backup made by the app.
+
+**Remove the unused accounts of release 1.0.** They still had readable passwords.
+
+## 2026-12-22: Closing 2026
+
+**Leave round 17 out of the final table.** Its picks were found again in the log, but the old app may have lost those of other players, who would have received a penalty. The order was the same either way.
