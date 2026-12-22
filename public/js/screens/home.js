@@ -3,6 +3,7 @@ import { get, getSaved } from '../api.js';
 import { myPicks, nextRace, state } from '../state.js';
 import { dateRange, dateTime, plural, properName, sessionList, shortDate, shortRace, signed, zone } from '../format.js';
 import { card, countdownView, emptyState, flag, linkButton, load, shared } from '../ui.js';
+import { pushOffer } from '../push.js';
 import { filledCount, requiredFields } from './predict.js';
 
 export default {
@@ -15,6 +16,8 @@ export default {
       h('div', { class: 'stack home-weekend' }, card('Track and weather', weather), card('Weekend schedule', weekend)),
       h('div', { class: 'stack' }, card('Paddock news', news)));
     root.append(hero, columns, card('League leaders', board));
+
+    pushOffer().then(offer => { if (offer && !signal.aborted) hero.after(offer); }, () => {});
 
     const race = shared(() => nextRace(signal));
     const leaders = shared(() => getSaved('/api/season-leaderboard', { signal }));

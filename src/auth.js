@@ -8,6 +8,7 @@ const { AppError } = require('./errors');
 
 const SESSION = 'f1_session';
 const STATE = 'f1_oauth_state';
+const INVITE = 'f1_invite';
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 
 function readCookies(req) {
@@ -19,18 +20,25 @@ function readCookies(req) {
     }));
 }
 
-function createAuth({ config, players, limiter, http = axios, log = console }) {
+function createAuth({ config, players, invites, limiter, http = axios, log = console }) {
     const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: config.appUrl.startsWith('https://'), path: '/' };
     const redirectUri = `${config.appUrl}/auth/google/callback`;
     const startSession = (res, player) => res.cookie(SESSION,
         jwt.sign({ auth_id: player.auth_id }, config.jwtSecret, { expiresIn: SESSION_SECONDS }), { ...cookieOptions, maxAge: SESSION_SECONDS * 1000 });
 
+    const sessionOf = req => {
+        try { return jwt.verify(readCookies(req)[SESSION] || '', config.jwtSecret, { algorithms: ['HS256'] }).auth_id; } catch { return null; }
+    };
+
+    /** Signed in, without asking the database: the Live screen asks for data every five seconds. */
+    function requireSession(req, _res, next) {
+        next(sessionOf(req) ? undefined : new AppError(401, 'AUTH_REQUIRED', 'Please sign in.'));
+    }
+
     async function requirePlayer(req, _res, next) {
         const denied = new AppError(401, 'AUTH_REQUIRED', 'Please sign in.');
-        let authId;
-        try {
-            authId = jwt.verify(readCookies(req)[SESSION] || '', config.jwtSecret, { algorithms: ['HS256'] }).auth_id;
-        } catch { throw denied; }
+        const authId = sessionOf(req);
+        if (!authId) throw denied;
         const player = await players.byAuthId(authId);
         if (!player) throw denied;
         req.player = { id: player.id, name: player.name, isAdmin: players.isAdmin(player) };
@@ -43,18 +51,22 @@ function createAuth({ config, players, limiter, http = axios, log = console }) {
     }
 
     const router = Router();
-    router.get('/google', limiter, (_req, res) => {
+    router.get('/google', limiter, (req, res) => {
         if (!config.google.clientId) return res.redirect('/?error=oauth_failed');
         // The state is tied to this browser, so nobody can finish a sign-in someone else started.
         const state = crypto.randomBytes(24).toString('base64url');
         res.cookie(STATE, state, { ...cookieOptions, maxAge: 10 * 60 * 1000 });
+        const invite = invites.clean(req.query.invite);
+        if (invite) res.cookie(INVITE, invite, { ...cookieOptions, maxAge: 10 * 60 * 1000 });
+        else res.clearCookie(INVITE, cookieOptions);
         const query = new URLSearchParams({ client_id: config.google.clientId, redirect_uri: redirectUri, response_type: 'code', scope: 'openid profile email', prompt: 'select_account', state });
         res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${query}`);
     });
 
     router.get('/google/callback', limiter, async (req, res) => {
-        const expected = readCookies(req)[STATE];
+        const { [STATE]: expected, [INVITE]: invite } = readCookies(req);
         res.clearCookie(STATE, cookieOptions);
+        res.clearCookie(INVITE, cookieOptions);
         try {
             if (!expected || typeof req.query.state !== 'string' || req.query.state !== expected) throw new Error('sign-in state did not match');
             const { data: token } = await http.post('https://oauth2.googleapis.com/token', {
@@ -62,7 +74,10 @@ function createAuth({ config, players, limiter, http = axios, log = console }) {
             }, { timeout: 10_000 });
             const { data: user } = await http.get('https://www.googleapis.com/oauth2/v2/userinfo', { headers: { Authorization: `Bearer ${token.access_token}` }, timeout: 10_000 });
             if (!user.id) throw new Error('Google returned no account id');
-            const { player, pending } = await players.signIn({ authId: `google_${user.id}`, name: user.name, email: user.verified_email === false ? null : user.email });
+            const { player, pending, uninvited } = await players.signIn({
+                authId: `google_${user.id}`, name: user.name, email: user.verified_email === false ? null : user.email, invited: await invites.matches(invite)
+            });
+            if (uninvited) return res.redirect(invite ? '/?error=invite_wrong' : '/?error=invite_needed');
             if (pending) return res.redirect('/?error=name_pending');
             startSession(res, player);
             res.redirect('/');
@@ -83,14 +98,14 @@ function createAuth({ config, players, limiter, http = axios, log = console }) {
             if (!['localhost', '127.0.0.1', '[::1]'].includes(req.hostname)) throw new AppError(404, 'NOT_FOUND', 'Not found.');
             const name = String(req.query.as || 'admin').replace(/[^\w ]/g, '').slice(0, 40) || 'admin';
             const authId = `dev_${name.toLowerCase().replace(/ /g, '_')}`;
-            const { player } = await players.signIn({ authId, name: `Dev ${name}`, email: null });
+            const { player } = await players.signIn({ authId, name: `Dev ${name}`, email: null, invited: true });
             if (name === 'admin') await players.makeAdmin(player.id);
             startSession(res, player);
             res.redirect('/');
         });
     }
 
-    return { router, requirePlayer, requireAdmin };
+    return { router, requireSession, requirePlayer, requireAdmin };
 }
 
 module.exports = { createAuth };

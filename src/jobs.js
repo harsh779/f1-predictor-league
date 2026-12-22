@@ -9,7 +9,7 @@ const REMINDERS = [{ key: '1h', label: '1 hour', ms: HOUR }, { key: '1d', label:
  * Runs a task forever with exactly one timer. A failure only lengthens the wait,
  * so attempts can never pile up.
  */
-function repeat(name, task, { everyMs, retryMs = everyMs, maxRetryMs = everyMs * 5, firstMs = 5000, log = console }) {
+function repeat(name, task, { everyMs, retryMs = everyMs, maxRetryMs = everyMs * 5, firstMs = 5000, log = console, report = () => {} }) {
     let timer;
     let failures = 0;
     let stopped = false;
@@ -18,8 +18,10 @@ function repeat(name, task, { everyMs, retryMs = everyMs, maxRetryMs = everyMs *
         try {
             await task();
             failures = 0;
+            report(name, null);
         } catch (error) {
             failures += 1;
+            report(name, error);
             log.warn(`[JOB] ${name} failed (${failures}): ${error.message}`);
         }
         next(failures ? Math.min(retryMs * 2 ** (failures - 1), maxRetryMs) : everyMs);
@@ -58,4 +60,30 @@ function createReminders({ db, calendar, discord, season, now = Date.now }) {
     };
 }
 
-module.exports = { repeat, createReminders };
+const PHONE_REMINDERS = [
+    { key: '1h', ms: HOUR, text: 'Less than 1 hour left.', urgent: true },
+    { key: '1d', ms: 24 * HOUR, text: 'Picks lock within 24 hours.', urgent: false }
+];
+
+/** Reminders on phones, only for players who have not submitted. They do not depend on Discord. */
+function createPhoneReminders({ db, calendar, push, season, now = Date.now }) {
+    return async function check() {
+        const { race, seasonComplete } = await calendar.current();
+        const lock = lockOf(race);
+        if (seasonComplete || !lock || calendar.isLocked(race)) return;
+        const left = lock.lockTime.getTime() - now();
+        const index = PHONE_REMINDERS.findIndex(reminder => left > 0 && left <= reminder.ms);
+        if (index < 0) return;
+        const reminder = PHONE_REMINDERS[index];
+        const key = item => `push_reminder_${season}_${race.slug}_${item.key}`;
+        if (await db.get('SELECT 1 AS yes FROM f1_meta WHERE key = ?', [key(reminder)])) return;
+        const devices = await push.devicesWithoutPicks(season, race.slug);
+        const { sent, failed } = await push.sendTo(devices, { title: `Make your picks: ${race.name}`, body: reminder.text, url: '/#/predict', tag: `picks-${race.slug}` },
+            { ttlSeconds: left / 1000, urgent: reminder.urgent });
+        // When every message failed, the push services had a problem. The next minute tries again.
+        if (failed && !sent) throw new Error(`no reminder was accepted (${failed})`);
+        for (const item of PHONE_REMINDERS.slice(index)) await db.run('INSERT INTO f1_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [key(item), new Date(now()).toISOString()]);
+    };
+}
+
+module.exports = { repeat, createReminders, createPhoneReminders };

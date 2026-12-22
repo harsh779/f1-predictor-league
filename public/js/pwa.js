@@ -5,12 +5,17 @@ window.addEventListener('beforeinstallprompt', event => { event.preventDefault()
 
 export const isInstalled = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
+// An iPad says it is a Mac, but no Mac has a touch screen.
+export const isApple = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (/mac/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+/** Browsers inside other apps, such as Instagram. Google refuses to sign anybody in there. */
+export const isInsideApp = () => /; wv\)|instagram|fban|fbav|line\//i.test(navigator.userAgent);
+
 export async function install() {
   if (installPrompt) {
     installPrompt.prompt();
     await installPrompt.userChoice;
     installPrompt = null;
-  } else if (/iphone|ipad|ipod/i.test(navigator.userAgent)) {
+  } else if (isApple()) {
     toast('In Safari, open the page menu or Share, tap "View More" if you see it, then "Add to Home Screen".', { seconds: 9 });
   } else {
     toast('Open your browser menu and choose "Install app" or "Add to Home screen".');

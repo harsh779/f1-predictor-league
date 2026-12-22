@@ -7,10 +7,10 @@ const SHELL = [
   '/index.html', '/privacy.html', '/manifest.json',
   '/css/base.css', '/css/components.css', '/css/screens.css',
   '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
-  '/icons/icon-maskable-512.png', '/icons/apple-touch-180.png',
+  '/icons/icon-maskable-512.png', '/icons/apple-touch-180.png', '/icons/badge-96.png',
   '/js/app.js', '/js/api.js', '/js/dom.js', '/js/state.js', '/js/format.js',
   '/js/toast.js', '/js/dialog.js', '/js/ui.js', '/js/pwa.js',
-  '/js/driver.js', '/js/picker.js', '/js/telemetry.js', '/js/results.js',
+  '/js/push.js', '/js/driver.js', '/js/picker.js', '/js/telemetry.js', '/js/results.js',
   '/js/screens/home.js', '/js/screens/predict.js', '/js/screens/picks.js',
   '/js/screens/live.js', '/js/screens/standings.js', '/js/screens/calendar.js',
   '/js/screens/grid.js', '/js/screens/rules.js', '/js/screens/history.js',
@@ -44,5 +44,28 @@ self.addEventListener('fetch', event => {
   event.respondWith((async () => {
     const cached = await (await caches.open(CACHE)).match(key);
     return cached || fetch(request);
+  })());
+});
+
+// Every message must show a notification: Safari stops sending to apps that stay silent.
+self.addEventListener('push', event => {
+  let message = {};
+  try { message = event.data.json(); } catch { /* shown with the text below */ }
+  event.waitUntil(self.registration.showNotification(message.title || 'F1 Strategy League', {
+    body: message.body || 'Open the app for news about your league.',
+    icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', // Android draws the badge in the status bar, in one colour
+    tag: message.tag, renotify: Boolean(message.tag), data: { url: message.url || '/' }
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || '/', self.location.origin);
+  if (url.origin !== self.location.origin) return;
+  event.waitUntil((async () => {
+    const [open] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (!open) return self.clients.openWindow(url.href);
+    await open.focus();
+    open.postMessage({ open: url.hash });
   })());
 });

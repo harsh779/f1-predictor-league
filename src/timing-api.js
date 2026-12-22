@@ -32,6 +32,9 @@ function createTimingApi({ url, key }, { http = axios, now } = {}) {
             cache.get(path, { ttlMs, staleMs, backgroundMs }, async () => accept(await fetchJson(path, timeout))),
         /** Uncached read for scoring decisions, which must never use an old answer. */
         readFresh: fetchJson,
+        openFile: path => http.get(url + path, { headers, responseType: 'arraybuffer', timeout: 60_000 }).then(response => Buffer.from(response.data), error => {
+            throw error.response?.status === 404 ? new AppError(404, 'NOT_FOUND', 'That file does not exist.') : new AppError(502, 'TIMING_API_UNAVAILABLE', 'The F1 data service is unavailable.');
+        }),
         openStream: (path, signal) => http.get(url + path, {
             headers: { ...headers, Accept: 'text/event-stream' }, responseType: 'stream', timeout: 0, signal
         }).then(response => response.data)

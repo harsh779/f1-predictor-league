@@ -51,7 +51,7 @@ async function startApp({ season = 2026, now = Date.UTC(season, 2, 1), calendar 
     await migrate(db, quiet);
     await db.run("INSERT INTO seasons (season, status) VALUES (?, 'open') ON CONFLICT DO NOTHING", [season]);
 
-    const world = { now, calendar, weekends: {}, status: { live: false, session: {} }, down: false, requests: [], messages: [], google: null, routes: {} };
+    const world = { now, calendar, weekends: {}, status: { live: false, session: {} }, down: false, requests: [], messages: [], pushes: [], pushStatus: null, google: null, routes: {} };
     const respond = status => { const error = new Error(`HTTP ${status}`); error.response = { status, data: {} }; throw error; };
     const http = {
         async get(address) {
@@ -78,12 +78,17 @@ async function startApp({ season = 2026, now = Date.UTC(season, 2, 1), calendar 
         timingApi: { url: 'http://timing.test', key: '' }, google: { clientId: 'client', clientSecret: 'secret' }, discordWebhook: discord ? 'http://discord.test/hook' : '',
         adminAuthIds: new Set(), devLogin: false, ...extra
     };
-    const services = createServices({ config, db, now: () => world.now, http, log: quiet });
+    const services = createServices({ config, db, now: () => world.now, http, log: quiet, sendPush: async (target, body, options) => {
+        const status = typeof world.pushStatus === 'function' ? world.pushStatus(target) : world.pushStatus;
+        if (status) throw Object.assign(new Error(`HTTP ${status}`), { statusCode: status });
+        world.pushes.push({ endpoint: target.endpoint, options, ...JSON.parse(body) });
+    } });
     const server = await new Promise(resolve => { const listener = createApp(services).listen(0, '127.0.0.1', () => resolve(listener)); });
     const base = `http://127.0.0.1:${server.address().port}`;
 
-    async function call(method, target, { as, body, headers = {}, cookie } = {}) {
-        const session_ = as && `f1_session=${jwt.sign({ auth_id: as.auth_id }, config.jwtSecret)}`;
+    async function call(method, target, { as, body, headers = {}, cookie, anonymous = false } = {}) {
+        // Without `as` the caller is signed in as nobody in particular.
+        const session_ = !anonymous && `f1_session=${jwt.sign({ auth_id: as?.auth_id || 'google_visitor' }, config.jwtSecret)}`;
         const response = await fetch(base + target, {
             method, redirect: 'manual', body: body === undefined ? undefined : JSON.stringify(body),
             headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), cookie: cookie || session_ || '', ...headers }

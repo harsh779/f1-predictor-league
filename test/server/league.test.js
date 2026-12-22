@@ -159,6 +159,8 @@ test('reminders go out once per window and never after the season', async t => {
     app.world.now = lock;
     await check(); await check();
     assert.match(app.world.messages[3], /locked/);
+    const keys = (await app.db.all("SELECT key FROM f1_meta WHERE key LIKE 'notice%'")).map(row => row.key);
+    assert.ok(keys.length === 4 && keys.every(key => key.includes('_2026_')), 'the same race next year is reminded again');
     app.finish(5);
     await check();
     assert.equal(app.world.messages.length, 4);

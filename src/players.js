@@ -31,9 +31,9 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
 
     /**
      * Sign in with a verified Google identity. A name match alone never hands over
-     * an existing record: an administrator has to approve that link.
+     * an existing record: an administrator has to approve that link. A new player needs an invitation.
      */
-    async function signIn({ authId, name, email }) {
+    async function signIn({ authId, name, email, invited = false }) {
         const label = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Player';
         const known = await byAuthId(authId);
         if (known) {
@@ -51,6 +51,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
                 return { pending: true };
             }
         }
+        if (!invited) return { uninvited: true };
         return { player: await byId(await create({ name: label, authId, email })) };
     }
 
@@ -142,7 +143,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
                 WHERE earlier.player_id = score_entries.player_id AND earlier.season = score_entries.season
                   AND earlier.kind IN ('prediction', 'imported', 'no_submission') AND earlier.round < score_entries.round)`, [target]);
             await tx.run('UPDATE prediction_log SET player_id = ? WHERE player_id = ?', [target, source]);
-            for (const table of ['predictions', 'drafts', 'season_picks', 'entrants']) {
+            for (const table of ['predictions', 'drafts', 'season_picks', 'entrants', 'push_subscriptions']) {
                 await tx.run(`UPDATE OR IGNORE ${table} SET player_id = ? WHERE player_id = ?`, [target, source]);
                 await tx.run(`DELETE FROM ${table} WHERE player_id = ?`, [source]);
             }

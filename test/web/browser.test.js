@@ -16,9 +16,10 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
   t.after(async () => { await browser.close(); mock.server.closeAllConnections(); mock.server.close(); });
   const initial = { ...mock.state };
   const ready = page => page.waitForFunction(() => !document.querySelector('.boot, main .skeleton'), null, { timeout: 8000 });
-  const open = async (hash = '#/home', set = {}, { width = 390, query = '' } = {}) => {
+  const open = async (hash = '#/home', set = {}, { width = 390, query = '', userAgent, before } = {}) => {
     Object.assign(mock.state, initial, { predictions: null, draft: null, seasonPicks: {}, posts: [] }, set);
-    const context = await browser.newContext({ viewport: { width, height: width < 900 ? 844 : 900 } });
+    const context = await browser.newContext({ viewport: { width, height: width < 900 ? 844 : 900 }, ...(userAgent && { userAgent }) });
+    await before?.(context);
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     page.problems = [];
@@ -290,6 +291,99 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.waitForFunction(async () => (await caches.keys()).join() === 'league-shell-9.9.3');
     await page.waitForSelector('.table-league');
     assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
+  const ANDROID = 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Mobile Safari/537.36';
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
+
+  await t.test('an invitation link and a typed code reach the sign-in', async () => {
+    const page = await open('', { signedIn: false }, { query: '?invite=BOXBOX22' });
+    const target = p => p.getByRole('link', { name: 'Sign in with Google' }).getAttribute('href');
+    assert.equal(await target(page), '/auth/google?invite=BOXBOX22');
+    assert.match(await text(page), /You have an invitation/);
+    assert.equal(new URL(page.url()).search, '');
+    await page.reload(); await page.waitForSelector('.auth');
+    assert.equal(await target(page), '/auth/google?invite=BOXBOX22', 'kept while Google is open');
+    await page.context().close();
+    const other = await open('', { signedIn: false }, { query: '?error=invite_needed' });
+    assert.match(await other.innerText('[role=alert]'), /by invitation/);
+    await other.getByLabel('Invitation code').fill('abc 123');
+    assert.equal(await target(other), '/auth/google?invite=abc%20123');
+    await shot(other, 'invite-390');
+    await other.context().close();
+  });
+
+  await t.test('a browser inside another app is told to open Chrome', async () => {
+    const page = await open('', { signedIn: false }, { userAgent: ANDROID.replace('Pixel 9', 'Pixel 9; wv') });
+    assert.match(await text(page), /Open this page in Chrome/);
+    await page.context().close();
+  });
+
+  await t.test('Android: notifications are turned on, tested and turned off, and signing out ends them', async () => {
+    const fake = context => Promise.all([context.grantPermissions(['notifications']), context.addInitScript(() => {
+      // Chrome in a test window has no push account, so only its answer is replaced.
+      let active = localStorage.getItem('fake-push') && true;
+      const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/x', toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: { p256dh: 'p', auth: 'a' } }), unsubscribe: async () => { active = false; localStorage.removeItem('fake-push'); return true; } };
+      PushManager.prototype.subscribe = async options => { window.pushKeyLength = options.applicationServerKey.length; active = true; localStorage.setItem('fake-push', '1'); return subscription; };
+      PushManager.prototype.getSubscription = async () => (active ? subscription : null);
+    })]);
+    const page = await open('#/home', {}, { userAgent: ANDROID, before: fake });
+    const sent = path => mock.state.posts.filter(post => post.path === path).length;
+    await page.locator('.offer').waitFor();
+    await shot(page, 'home-offer-390', false);
+    await page.getByRole('button', { name: 'Turn on' }).click();
+    await page.getByText('Notifications are on.').waitFor();
+    assert.equal(await page.locator('.offer').count(), 0);
+    assert.equal(await page.evaluate(() => window.pushKeyLength), 65);
+    assert.equal(sent('/api/push/subscribe'), 1);
+    await go(page, 'more');
+    await page.getByRole('button', { name: 'Send a test' }).click();
+    await page.getByText('Sent. It should appear').waitFor();
+    await shot(page, 'more-390');
+    await page.reload(); await page.waitForSelector('.screen-more');
+    await page.getByRole('button', { name: 'Turn off' }).waitFor();
+    assert.equal(sent('/api/push/subscribe'), 2, 'the address is refreshed at every start');
+    await page.getByRole('button', { name: 'Turn off' }).click();
+    await page.getByRole('button', { name: 'Turn on notifications' }).click();
+    await page.getByRole('button', { name: 'Turn off' }).waitFor();
+    await page.getByRole('button', { name: /Sign out/ }).click(); await page.waitForSelector('.auth');
+    assert.equal(sent('/api/push/unsubscribe'), 2);
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
+  await t.test('iPhone: Safari explains the installation, and an offer can be declined for good', async () => {
+    const safari = context => context.addInitScript(() => { delete window.PushManager; });
+    const page = await open('#/home', {}, { userAgent: IPHONE, before: safari });
+    assert.match(await page.innerText('.offer'), /Install the app/);
+    await page.getByRole('button', { name: 'How to install' }).click();
+    await page.getByText(/Add to Home Screen/).waitFor();
+    await page.getByRole('button', { name: 'Not now' }).click();
+    await page.reload(); await ready(page); await page.waitForTimeout(300);
+    assert.equal(await page.locator('.offer').count(), 0);
+    await go(page, 'more');
+    assert.match(await text(page), /only in the installed app/);
+    await page.context().close();
+  });
+
+  await t.test('a push message becomes a notification with the right look', async () => {
+    const page = await open('#/home', {}, { before: context => context.grantPermissions(['notifications']) });
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    const cdp = await page.context().newCDPSession(page);
+    const registration = new Promise(resolve => cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => registrations[0] && resolve(registrations[0].registrationId)));
+    await cdp.send('ServiceWorker.enable');
+    const deliver = async data => cdp.send('ServiceWorker.deliverPushMessage', { origin: BASE, registrationId: await registration, data });
+    const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => ({ title: n.title, body: n.body, tag: n.tag, badge: n.badge, url: n.data.url })));
+    await deliver(JSON.stringify({ title: 'Make your picks: Bahrain Grand Prix', body: 'Less than 1 hour left.', url: '/#/predict', tag: 'picks-bahrain' }));
+    const until = async count => { for (let i = 0; i < 50 && (await shown()).length < count; i += 1) await page.waitForTimeout(100); return shown(); };
+    await until(1);
+    assert.deepEqual(await shown(), [{ title: 'Make your picks: Bahrain Grand Prix', body: 'Less than 1 hour left.', tag: 'picks-bahrain', badge: `${BASE}/icons/badge-96.png`, url: '/#/predict' }]);
+    await deliver('not json');
+    assert.ok((await until(2)).some(n => n.title === 'F1 Strategy League'), 'an unreadable message still shows something');
+    // A tap makes the worker tell the open app where to go.
+    await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { open: '#/predict' } })));
+    await page.waitForSelector('.screen-predict');
     await page.context().close();
   });
 

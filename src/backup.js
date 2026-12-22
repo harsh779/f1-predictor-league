@@ -15,7 +15,8 @@ function createBackup({ db, backupDb, log = console }) {
     async function exportAll() {
         const tables = {};
         // The schema travels with the data, so a restore never depends on which release reads it.
-        const objects = await db.all("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type = 'index', rowid");
+        const objects = await db.all("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name <> 'f1_recordings' ORDER BY type = 'index', rowid");
+        // Recordings of the live feed are large and only serve tests.
         for (const { type, name } of objects) if (type === 'table') tables[name] = await db.all(`SELECT * FROM "${name}"`);
         return { schema_version: 3, exported_at: new Date().toISOString(), schema: objects.map(object => object.sql), tables };
     }

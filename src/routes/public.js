@@ -15,7 +15,7 @@ const driverNumber = req => {
     return req.params.number;
 };
 
-module.exports = function publicRoutes({ config, api, calendar, league, live, streamLimiter, heavyLimiter, now = Date.now }) {
+module.exports = function publicRoutes({ health, requireSession, config, api, calendar, league, live, streamLimiter, heavyLimiter, now = Date.now }) {
     const router = Router();
     const relay = (path, options) => async (_req, res) => res.json((await api.read(path, options)).value);
 
@@ -46,6 +46,10 @@ module.exports = function publicRoutes({ config, api, calendar, league, live, st
         });
     });
 
+    router.get('/health', (_req, res) => { const summary = health.summary(); res.status(summary.ok ? 200 : 503).json(summary); });
+
+    // Everything below shows players or costs traffic, so it is for people who signed in.
+    router.use(requireSession);
     router.get('/calendar', async (_req, res) => res.json(await calendar.load()));
     router.get('/seasons', async (_req, res) => res.json(await league.seasons()));
     router.get('/season-leaderboard', async (req, res) => res.json(await league.publicStandings(seasonParam(req, config.season))));

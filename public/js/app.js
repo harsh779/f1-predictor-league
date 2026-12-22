@@ -5,6 +5,7 @@ import { dateTime } from './format.js';
 import { closeAllDialogs } from './dialog.js';
 import { errorState } from './ui.js';
 import { registerWorker } from './pwa.js';
+import { syncPush } from './push.js';
 import { renderAuth } from './screens/auth.js';
 import home from './screens/home.js';
 import predict from './screens/predict.js';
@@ -26,7 +27,10 @@ const MOBILE_PARENT = { ...PARENT, picks: 'predict', calendar: 'more' };
 
 const main = document.getElementById('main');
 let leave = null;
-let loginError = new URLSearchParams(location.search).get('error');
+const query = new URLSearchParams(location.search);
+let loginError = query.get('error');
+// Signing in leaves this page and comes back, so the invitation is kept for this tab.
+try { if (query.get('invite')) sessionStorage.setItem('invite', query.get('invite')); } catch { /* storage is off */ }
 if (location.search) window.history.replaceState(null, '', location.pathname + location.hash);
 
 function drawNav() {
@@ -124,6 +128,10 @@ async function start() {
   drawNav();
   show(true);
   route();
+  syncPush().catch(() => {});
 }
+
+// A tapped notification opens its screen in the app that is already open.
+navigator.serviceWorker?.addEventListener('message', ({ data }) => { if (/^#\/[\w/-]*$/.test(data?.open || '')) location.hash = data.open; });
 
 start();
