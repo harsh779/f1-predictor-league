@@ -11,7 +11,7 @@ export async function install() {
     await installPrompt.userChoice;
     installPrompt = null;
   } else if (/iphone|ipad|ipod/i.test(navigator.userAgent)) {
-    toast('In Safari, tap Share, then "Add to Home Screen".');
+    toast('In Safari, open the page menu or Share, tap "View More" if you see it, then "Add to Home Screen".', { seconds: 9 });
   } else {
     toast('Open your browser menu and choose "Install app" or "Add to Home screen".');
   }
