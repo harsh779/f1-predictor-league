@@ -94,6 +94,11 @@ module.exports = function adminRoutes({ config, calendar, league, players, scori
         await players.setVip(req.body?.playerId, Boolean(req.body?.vipStatus));
         done(res, 'Saved.');
     });
+    router.post('/admin/remove-player', async (req, res) => {
+        const { name, kept } = await players.remove(req.body?.playerId);
+        backup.schedule('player-removed');
+        done(res, kept ? `${name}'s account is removed. Past seasons still show the name.` : `${name} is removed.`, { kept });
+    });
     router.post('/admin/adjust-score', async (req, res) => {
         const player = await players.requireById(req.body?.playerId);
         await scoring.adjust(player.id, req.body.points, req.body.reason);

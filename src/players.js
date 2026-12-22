@@ -2,6 +2,7 @@
 
 const { AppError } = require('./errors');
 const { normalizeName } = require('./rules');
+const { forgetLegacyAccount } = require('./migrations/001-season-model');
 
 const PLAYER = 'SELECT id, name, auth_id, email, is_admin, is_vip FROM players';
 
@@ -15,6 +16,7 @@ function withDistinctName(row, _index, rows) {
 function createPlayers({ db, config, now = () => new Date().toISOString() }) {
     const byAuthId = authId => (authId ? db.get(`${PLAYER} WHERE auth_id = ?`, [authId]) : null);
     const byId = id => db.get(`${PLAYER} WHERE id = ?`, [Number(id) || 0]);
+    const known = new Map(); // signed-in account → checked until
     const isAdmin = player => Boolean(player.is_admin) || config.adminAuthIds.has(player.auth_id);
 
     async function requireById(id) {
@@ -43,7 +45,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
         const request = await db.get('SELECT status FROM link_requests WHERE auth_id = ?', [authId]);
         if (request?.status === 'pending') return { pending: true };
         if (!request) {
-            const unlinked = await db.all(`${PLAYER} WHERE auth_id IS NULL`);
+            const unlinked = await db.all(`${PLAYER} WHERE auth_id IS NULL AND former = 0`);
             const match = unlinked.find(player => normalizeName(player.name) === normalizeName(label));
             if (match) {
                 await db.run('INSERT INTO link_requests (auth_id, google_name, google_email, player_id, requested_at) VALUES (?, ?, ?, ?, ?)',
@@ -74,11 +76,47 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
         }),
 
         async list(season) {
-            return (await db.all(`SELECT p.id, p.name, p.is_vip, p.auth_id IS NOT NULL AS linked, e.player_id IS NOT NULL AS entered,
+            return (await db.all(`SELECT p.id, p.name, p.is_vip, p.is_admin, p.auth_id, p.auth_id IS NOT NULL AS linked, e.player_id IS NOT NULL AS entered,
                                          COALESCE((SELECT SUM(score) FROM score_entries s WHERE s.player_id = p.id AND s.season = ?), 0) AS total_score
                                   FROM players p LEFT JOIN entrants e ON e.player_id = p.id AND e.season = ?
-                                  ORDER BY p.name COLLATE NOCASE`, [season, season]))
-                .map(withDistinctName).map(row => ({ ...row, is_vip: Boolean(row.is_vip), linked: Boolean(row.linked), entered: Boolean(row.entered) }));
+                                  WHERE p.former = 0 ORDER BY p.name COLLATE NOCASE`, [season, season]))
+                .map(withDistinctName).map(({ is_admin, auth_id, ...row }) => ({ ...row, admin: isAdmin({ is_admin, auth_id }), is_vip: Boolean(row.is_vip), linked: Boolean(row.linked), entered: Boolean(row.entered) }));
+        },
+
+        /** Whether an account still has a player. Remembered for ten minutes, because the Live screen asks every five seconds. */
+        async isKnown(authId) {
+            if (known.get(authId) > Date.now()) return true;
+            if (!await byAuthId(authId)) return false;
+            known.set(authId, Date.now() + 10 * 60_000);
+            return true;
+        },
+
+        /**
+         * Remove an account for good: sign-in, email, devices, and everything in seasons that are still open.
+         * Closed seasons keep the name and scores. Someone who is in none of them disappears completely.
+         */
+        async remove(id) {
+            const player = await requireById(id);
+            if (isAdmin(player)) throw new AppError(409, 'IS_ADMIN', 'An administrator cannot be removed.');
+            const kept = await db.transaction(async tx => {
+                for (const table of ['push_subscriptions', 'drafts', 'link_requests']) await tx.run(`DELETE FROM ${table} WHERE player_id = ?`, [player.id]);
+                if (player.auth_id) await tx.run('DELETE FROM link_requests WHERE auth_id = ?', [player.auth_id]);
+                for (const table of ['predictions', 'prediction_log', 'season_picks', 'score_entries', 'entrants']) {
+                    await tx.run(`DELETE FROM ${table} WHERE player_id = ? AND season IN (SELECT season FROM seasons WHERE status = 'open')`, [player.id]);
+                }
+                await forgetLegacyAccount(tx, player.auth_id);
+                const history = await tx.get(`SELECT 1 AS yes WHERE EXISTS (SELECT 1 FROM entrants WHERE player_id = ?) OR EXISTS (SELECT 1 FROM score_entries WHERE player_id = ?)
+                                              OR EXISTS (SELECT 1 FROM seasons WHERE winner_id = ?)`, [player.id, player.id, player.id]);
+                if (history) {
+                    await tx.run('UPDATE players SET auth_id = NULL, email = NULL, former = 1 WHERE id = ?', [player.id]);
+                    return true;
+                }
+                for (const table of ['predictions', 'prediction_log', 'season_picks']) await tx.run(`DELETE FROM ${table} WHERE player_id = ?`, [player.id]);
+                await tx.run('DELETE FROM players WHERE id = ?', [player.id]);
+                return false;
+            });
+            known.delete(player.auth_id);
+            return { name: player.name, kept };
         },
 
         makeAdmin: id => db.run('UPDATE players SET is_admin = 1 WHERE id = ?', [id]),
@@ -90,7 +128,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
 
         /** Find the player of every imported submission, adding unlinked players for new names. */
         async resolveForImport(submissions) {
-            const existing = await db.all(PLAYER);
+            const existing = await db.all(`${PLAYER} WHERE former = 0`);
             const ids = new Set(existing.map(player => player.id));
             const byName = new Map();
             existing.forEach(player => byName.set(normalizeName(player.name), [...(byName.get(normalizeName(player.name)) || []), player.id]));
