@@ -21,6 +21,8 @@ Open **Admin**. Each race shows one status:
 
 **F1 moves the session that locks the picks, after the lock.** Picks stay locked, because everyone has seen them. If you decide to allow changes, press Open picks again in the list of rounds.
 
+**Someone asks why they got a score.** Standings, open the player, then Why? on the round. It lists every pick with the result and the points.
+
 **The stewards change a result later.** Press Score again. If F1's feed does not contain the change, use Enter results first.
 
 **A new Google account has the same name as an imported player.** The person sees "waiting for approval". Compare the email
@@ -101,6 +103,7 @@ Recordings are not part of backups.
 1. Settle every race: score it or dismiss it.
 2. Choose the two world champions in Admin and press Close season.
 
+With equal points the most exact calls win. If that is equal too, the season is shared.
 Bonuses are added once, the winner is fixed and the season moves to History.
 
 ## Start the next season

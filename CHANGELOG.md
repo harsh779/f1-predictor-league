@@ -9,6 +9,9 @@ session that introduced the practice and back-fills that day's commits.
 ## Unreleased
 
 ### Added
+- Every score can be opened to see why: each pick, what happened, and the points. Scores before this release have no details.
+- Players with notifications get their own points and place after each race, and again if a result is corrected.
+- Equal points at the end of the season: the most exact calls win. If that is equal too, the season is shared.
 - Anyone can sign in and watch: live timing, calendar, news and the world championship. At most 100 people who only watch.
 - The league, with its table, names and picks, needs the invitation link or code. Members never need it again.
 - The first screen has a button to join with a code. A wrong code is reported at once, before signing in with Google.
@@ -28,6 +31,7 @@ session that introduced the practice and back-fills that day's commits.
 - A backup after a change waits ten minutes, so that many changes make one backup.
 
 ### Fixed
+- A tie for the season was decided by the alphabet.
 - Live timing stood still when the connection to Formula 1 was open but dead. The app now notices within 12 seconds and connects again.
 - A lost request on a phone froze the Live screen for up to 35 seconds. It now gives up after 6 seconds and asks again a second later.
 - Old timings were shown as current. The Live screen now says when Formula 1 is silent or our server is behind.
