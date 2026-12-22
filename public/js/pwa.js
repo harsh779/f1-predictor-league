@@ -1,3 +1,5 @@
+import { h, icon } from './dom.js';
+import { openDialog } from './dialog.js';
 import { toast } from './toast.js';
 
 let installPrompt = null;
@@ -10,16 +12,42 @@ export const isApple = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (/
 /** Browsers inside other apps, such as Instagram. Google refuses to sign anybody in there. */
 export const isInsideApp = () => /; wv\)|instagram|fban|fbav|line\//i.test(navigator.userAgent);
 
-export async function install() {
-  if (installPrompt) {
-    installPrompt.prompt();
-    await installPrompt.userChoice;
-    installPrompt = null;
-  } else if (isApple()) {
-    toast('In Safari, open the page menu or Share, tap "View More" if you see it, then "Add to Home Screen".', { seconds: 9 });
-  } else {
-    toast('Open your browser menu and choose "Install app" or "Add to Home screen".');
+/** The taps that lead to the home screen in this browser. Each one is [picture, text, hint]. */
+function installSteps() {
+  const agent = navigator.userAgent;
+  const last = ['addhome', 'Add to Home Screen, then Add'];
+  if (isApple()) {
+    if (/crios|fxios|edgios/i.test(agent)) return [['share', 'Share, beside the address'], ['viewmore', 'View More, if you see it'], last];
+    if (!/iphone|ipod/i.test(agent)) return [['share', 'Share, at the top right'], ['viewmore', 'View More, if you see it'], last];
+    const version = Number(agent.match(/version\/(\d+)/i)?.[1]);
+    const hidden = 'You only see a small address at the bottom? Tap it once, then the button appears.';
+    if (version >= 27) return [['pagemenu', 'The lines beside the address, at the bottom', hidden], ['share', 'Share'], ['viewmore', 'View More'], last];
+    if (version === 26) return [['dots', 'The dots beside the address, at the bottom', hidden], ['share', 'Share'], ['viewmore', 'View More'], last];
+    return [['share', 'Share, at the bottom', 'You do not see it? Scroll up a little.'], ['addhome', 'Scroll down to Add to Home Screen, then Add']];
   }
+  if (/firefox|samsungbrowser/i.test(agent)) return [['pagemenu', 'The menu of your browser'], ['addhome', 'Install, or Add to Home screen']];
+  return [[/android/i.test(agent) ? 'dotsup' : 'install', /android/i.test(agent) ? 'The dots at the top right' : 'The install picture in the address bar, or the browser menu'], ['addhome', 'Install app, or Add to Home screen']];
+}
+
+/** Apple lets no website install itself, so the guide shows its buttons. It stays at the top, where Apple's menus do not cover it. */
+function openInstallGuide() {
+  openDialog({
+    title: 'Install in a few taps', size: 'guide',
+    content: [
+      h('ol', { class: 'guide' }, installSteps().map(([picture, text, hint]) => h('li', {}, h('span', { class: 'guide-icon' }, icon(picture)),
+        h('div', {}, h('strong', {}, text), hint && h('p', { class: 'fine' }, hint))))),
+      h('p', { class: 'fine' }, 'Then open the new icon on your home screen and sign in once more.')
+    ]
+  });
+}
+
+/** One tap where the browser allows it, as on Android. Otherwise the guide. */
+export async function install() {
+  if (!installPrompt) return openInstallGuide();
+  const prompt = installPrompt;
+  installPrompt = null; // it can be used once
+  prompt.prompt();
+  await prompt.userChoice;
 }
 
 let accepted = false;

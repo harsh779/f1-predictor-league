@@ -52,7 +52,14 @@ const ICONS = {
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 11v6M12 7.500v.5',
   lock: 'M6 11h12v10H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',
   play: 'M8 5l11 7-11 7z',
-  chart: 'M3 17l5-6 4 3 8-10'
+  chart: 'M3 17l5-6 4 3 8-10',
+  // The pictures of the browser's own buttons, for the installation guide.
+  pagemenu: 'M4 7h16M4 12h16M4 17h10',
+  share: 'M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2',
+  viewmore: 'M5 9l7 7 7-7',
+  addhome: 'M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3ZM12 8v8M8 12h8',
+  dots: 'M5 12h.01M12 12h.01M19 12h.01',
+  dotsup: 'M12 5v.01M12 12v.01M12 19v.01'
 };
 
 export function icon(name, className = 'icon') {
