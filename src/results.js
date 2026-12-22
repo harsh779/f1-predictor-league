@@ -19,11 +19,14 @@ function findSession(sessions, name) {
 function classification(session, qualifying, driverByNumber = new Map()) {
     if (!session) return null;
     const grid = new Map((qualifying?.results || []).map(row => [String(row.driver_number), Number(row.position)]));
+    // One source for the whole field. Next to official places, a car without one started
+    // from the pit lane or not at all. Its Qualifying place now belongs to someone else.
+    const official = (session.results || []).some(row => Number.isInteger(row.grid));
     return (session.results || []).map(row => {
         const driver = session.drivers?.[row.driver_number] || {};
         return {
             driver: driverByNumber.get(String(row.driver_number)) || driver.name || '', team: driver.team || '', position: Number(row.position),
-            grid: Number.isInteger(row.grid) ? row.grid : grid.get(String(row.driver_number)) ?? null,
+            grid: official ? row.grid ?? 0 : grid.get(String(row.driver_number)) ?? null,
             out: Boolean(row.retired || row.stopped)
         };
     });

@@ -2,7 +2,7 @@
 
 const { AppError } = require('./errors');
 const { cleanPicks, validatePicks, normalizeName, normalizeTeam, RULES } = require('./rules');
-const { lockOf, raceStart } = require('./calendar');
+const { raceStart } = require('./calendar');
 const { withDistinctName } = require('./players');
 
 /** Picks, drafts, champion picks and standings for one season. */
@@ -189,7 +189,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
         async overview() {
             const { race, races, seasonComplete } = await calendar.current();
             const { status } = await db.get('SELECT status FROM seasons WHERE season = ?', [season]);
-            const started = now() >= (lockOf(races[0])?.lockTime.getTime() ?? raceStart(races[0]));
+            const started = now() >= ((await calendar.seasonLock())?.lockTime.getTime() ?? raceStart(races[0]));
             return { race, races, status: status === 'closed' || seasonComplete ? 'complete' : started ? 'active' : 'upcoming', seasonComplete };
         },
         rules: RULES

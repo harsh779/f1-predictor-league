@@ -204,6 +204,18 @@ test('a moved session never opens picks again by itself', async t => {
     assert.equal((await asAdmin('/api/admin/reopen-picks', { round: 1 })).status, 200);
     assert.equal((await app.post('/predict', PICKS, { as: bob })).status, 200);
     assert.equal((await asAdmin('/api/admin/reopen-picks', { round: 1 })).json.code, 'CANNOT_REOPEN');
+    assert.equal((await app.post('/api/season-picks', { season_driver: 'Lando Norris', season_constructor: 'McLaren' }, { as: bob })).json.code, 'SEASON_PICKS_LOCKED', 'reopening a race does not reopen champion picks');
+
+    // The calendar briefly shows the old time again.
+    const moved = race.sessions.qualifying;
+    race.sessions.qualifying = new Date(Date.parse(moved) - 20 * HOUR).toISOString();
+    app.world.now += 120_000;
+    await app.get('/api/next-race');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal((await app.get('/api/next-race')).json.status, 'open');
+    race.sessions.qualifying = moved;
+    app.world.now = Date.parse(moved) - 30_000;
+    assert.equal((await app.post('/predict', PICKS, { as: bob })).json.code, 'PICKS_LOCKED', 'the new lock is kept');
 });
 
 test('picks name their race, and picks for another race are refused', async t => {
@@ -289,4 +301,36 @@ test('an unusable calendar is never remembered as an answer', async t => {
     await app.get('/api/next-race');
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal((await app.get('/api/calendar')).json.length, 5, 'a bad answer does not replace the good one');
+});
+
+test('champion picks stay locked when the first race is postponed or cancelled', async t => {
+    for (const change of ['postponed', 'cancelled']) {
+        const { app, ann, bob } = await league(t);
+        app.beforeLock(1);
+        await app.post('/predict', PICKS, { as: ann });
+        await app.post('/api/season-picks', { season_driver: 'Lando Norris', season_constructor: 'McLaren' }, { as: ann });
+        app.world.now = Date.parse(app.world.calendar[0].sessions.qualifying);
+        await app.get('/api/next-race');
+        const [first, ...others] = app.world.calendar;
+        const later = value => new Date(Date.parse(value) + 100 * 24 * HOUR).toISOString();
+        if (change === 'postponed') others.push({ ...first, sessions: Object.fromEntries(Object.entries(first.sessions).map(([key, value]) => [key, later(value)])) });
+        app.world.calendar = others.map((race, index) => ({ ...race, round: index + 1 }));
+        app.world.now += 120_000;
+        await app.get('/api/next-race');
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal((await app.get('/api/next-race')).json.slug, 'race-2');
+        assert.equal((await app.post('/api/season-picks', { season_driver: 'Lando Norris', season_constructor: 'McLaren' }, { as: bob })).json.code, 'SEASON_PICKS_LOCKED', change);
+        assert.equal((await app.get('/api/season-leaderboard')).json[0].season_driver, 'Lando Norris', change);
+    }
+});
+
+test('a car without a starting place does not block scoring', async t => {
+    const { app, ann, asAdmin } = await league(t);
+    app.beforeLock(1);
+    await app.post('/predict', PICKS, { as: ann });
+    app.finish(1);
+    const race = app.world.weekends['race-1'].sessions.find(item => item.meta.session_name === 'Race');
+    // The fifth car starts from the pit lane and everyone behind it moves up.
+    race.results.forEach(row => { if (row.position !== 5) row.grid = row.position < 5 ? row.position : row.position - 1; });
+    assert.equal((await asAdmin('/api/finalize')).json.success, true);
 });

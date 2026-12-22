@@ -7,7 +7,7 @@
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { available, HOUR, order, sleep, chineseWeekend, createWorld } = require('./harness');
+const { available, HOUR, order, facts, sleep, chineseWeekend, createWorld } = require('./harness');
 const { openDatabase } = require('../../src/db');
 const { restoreBackup } = require('../../scripts/restore-backup');
 const { teams } = require('../../src/data/seasons/2027.json');
@@ -76,8 +76,9 @@ test('the 2027 season opens', { skip: !available && 'f1-live-api is not next to 
         await finalise('sprint_qualifying', 'Sprint Qualifying');
         await run('sprint', 'Sprint', { grid: order(truth.sprint_qualifying) });
         await finalise('sprint', 'Sprint');
-        await run('qualifying', 'Qualifying', {});
+        await run('qualifying', 'Qualifying', { lateInfo: true });
         await finalise('qualifying', 'Qualifying');
+        assert.deepEqual(facts(await world.stored('Sprint')), facts(truth.sprint), 'the next session does not touch the Sprint result');
         // Piastri starts last after an engine change and retires. From Qualifying he would have lost the most places.
         const qualified = order(truth.qualifying);
         const start_ = [...qualified.filter(num => num !== '81'), '81'];

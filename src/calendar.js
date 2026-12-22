@@ -46,7 +46,9 @@ function lockOf(race) {
     if (!race.sessions[key]) return race.lockedAt ? { key, label: 'Qualifying', startsAt: new Date(race.lockedAt), planned: null, lockTime: new Date(race.lockedAt) } : null;
     const startsAt = new Date(race.sessions[key]);
     const planned = new Date(startsAt.getTime() - RULES.lockMinutes * 60_000);
-    const lockTime = race.lockedAt && Date.parse(race.lockedAt) < planned.getTime() ? new Date(race.lockedAt) : planned;
+    let lockTime = planned;
+    if (race.reopenedFor) lockTime = new Date(Math.max(planned.getTime(), Date.parse(race.reopenedFor)));
+    else if (race.lockedAt) lockTime = new Date(Math.min(planned.getTime(), Date.parse(race.lockedAt)));
     return { key, label: SESSIONS.find(([id]) => id === key)[1], startsAt, planned, lockTime };
 }
 
@@ -58,35 +60,56 @@ function nextSessionOf(race, now) {
         .sort((a, b) => Date.parse(a.time) - Date.parse(b.time))[0] || null;
 }
 
+const CHAMPIONS = '*champions*';
+
 /**
- * Picks lock once. If F1 moves Qualifying after the lock, everyone's picks have
- * already been shown, so the race stays locked at the time that was first
- * reached. Only an administrator can open it again.
+ * Locks happen once. If F1 moves Qualifying after the lock, everyone's picks have
+ * already been shown, so the race stays locked at the time that was first reached.
+ * An administrator can open it again until the new time, and a calendar that
+ * briefly shows the old time does not undo that decision.
+ *
+ * The champion picks have a lock of their own. It is reached with the first race
+ * of the season and never moves again, whatever happens to that race.
  */
-function createLocks({ db, season, now }) {
+function createLocks({ db, season, now, log }) {
     let recorded = null;
+
+    async function record(key, lock) {
+        const at = lock.lockTime.toISOString();
+        try {
+            await db.run(`INSERT INTO race_locks (season, race_slug, locked_at) VALUES (?, ?, ?)
+                          ON CONFLICT (season, race_slug) DO UPDATE SET locked_at = excluded.locked_at, reopened_for = NULL WHERE reopened_for IS NOT NULL`, [season, key, at]);
+            recorded.set(key, { lockedAt: at, reopenedFor: null });
+        } catch (error) {
+            log.error(`[CAL] The lock of ${key} is not recorded yet: ${error.message}`); // tried again on the next read
+        }
+    }
+    const withLock = race => ({ ...race, ...(recorded.get(race.slug) || {}) });
+    const reached = lock => lock && now() >= lock.lockTime.getTime();
+
     return {
         async apply(races) {
-            recorded ||= new Map((await db.all('SELECT race_slug, locked_at FROM race_locks WHERE season = ?', [season])).map(row => [row.race_slug, row.locked_at]));
+            recorded ||= new Map((await db.all('SELECT race_slug, locked_at, reopened_for FROM race_locks WHERE season = ?', [season]))
+                .map(row => [row.race_slug, { lockedAt: row.locked_at, reopenedFor: row.reopened_for }]));
             for (const race of races) {
-                const lock = lockOf(race);
-                if (!recorded.has(race.slug) && lock && now() >= lock.lockTime.getTime()) {
-                    const at = lock.lockTime.toISOString();
-                    await db.run('INSERT INTO race_locks (season, race_slug, locked_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', [season, race.slug, at]);
-                    recorded.set(race.slug, at);
-                }
+                const known = recorded.get(race.slug);
+                if ((!known || known.reopenedFor) && reached(lockOf(withLock(race)))) await record(race.slug, lockOf(withLock(race)));
             }
-            return races.map(race => (recorded.has(race.slug) ? { ...race, lockedAt: recorded.get(race.slug) } : race));
+            const first = lockOf(withLock(races[0]));
+            if (!recorded.has(CHAMPIONS) && reached(first)) await record(CHAMPIONS, first);
+            return races.map(withLock);
         },
-        async release(race) {
-            await db.run('DELETE FROM race_locks WHERE season = ? AND race_slug = ?', [season, race.slug]);
-            recorded?.delete(race.slug);
-        }
+        async reopen(race, until) {
+            const at = until.toISOString();
+            await db.run('UPDATE race_locks SET reopened_for = ? WHERE season = ? AND race_slug = ?', [at, season, race.slug]);
+            recorded.set(race.slug, { lockedAt: race.lockedAt, reopenedFor: at });
+        },
+        champions: () => recorded.get(CHAMPIONS)?.lockedAt || null
     };
 }
 
 function createCalendar({ api, db, season, now = Date.now, log = console }) {
-    const locks = createLocks({ db, season, now });
+    const locks = createLocks({ db, season, now, log });
     const metaKey = `calendar_${season}`;
     let lastSaved = null;
 
@@ -133,14 +156,14 @@ function createCalendar({ api, db, season, now = Date.now, log = console }) {
         /** Accept picks again until the new lock. An administrator's decision, for a session F1 moved. */
         async reopen(race) {
             const lock = lockOf(race);
-            if (!race.lockedAt || !lock?.planned || now() >= lock.planned.getTime()) {
+            if (!race.lockedAt || race.reopenedFor || !lock?.planned || now() >= lock.planned.getTime()) {
                 throw new AppError(409, 'CANNOT_REOPEN', `${race.name}: picks can only be opened again when the session that locks them was moved to a later time.`);
             }
-            await locks.release(race);
+            await locks.reopen(race, lock.planned);
         },
         canReopen(race) {
             const lock = lockOf(race);
-            return Boolean(race.lockedAt && lock?.planned && now() < lock.planned.getTime());
+            return Boolean(race.lockedAt && !race.reopenedFor && lock?.planned && now() < lock.planned.getTime());
         },
         async bySlug(slug) {
             return (await load()).find(race => race.slug === slug) || null;
@@ -149,8 +172,11 @@ function createCalendar({ api, db, season, now = Date.now, log = console }) {
             const number = Number(String(round).replace(/^R/i, ''));
             return (await load()).find(race => race.round === number) || null;
         },
+        /** When champion picks lock, or did lock. */
         async seasonLock() {
-            return lockOf((await load())[0]);
+            const races = await load();
+            const lockedAt = locks.champions();
+            return lockedAt ? { lockTime: new Date(lockedAt) } : lockOf(races[0]);
         }
     };
 }

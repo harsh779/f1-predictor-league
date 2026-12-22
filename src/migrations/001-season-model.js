@@ -36,6 +36,7 @@ const TABLES = [
         season INTEGER NOT NULL,
         race_slug TEXT NOT NULL,
         locked_at TEXT NOT NULL,
+        reopened_for TEXT,
         PRIMARY KEY (season, race_slug)
     )`,
     `CREATE TABLE entrants (
