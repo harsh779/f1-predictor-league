@@ -56,3 +56,15 @@ source would have discarded all of that for no benefit.
 
 **Commits:** none in this repo (fix lives entirely in f1-live-api:
 `c7dbd96`/`f59e9e2`, `40ca499`/`dc47445`, `de4b047`/`b6aeeb6`)
+
+## 2026-12-22: Version 9 foundations
+
+**Identify players by id and races by season and slug.** Names and round numbers changed during 2026: a race was added in October, and Google names can change at any time. Rejected: adding a year to the round label, because rounds still move.
+
+**Derive totals from a ledger.** Stored totals could disagree with history. Rejected: keeping both and reconciling.
+
+**Leave version 8 tables untouched.** A rollback needs no data work. Rejected: renaming or altering them.
+
+**Never score an old 2026 race automatically.** It could change final standings after the season. An administrator decides.
+
+**Keep the web app free of a build step.** Native modules keep deployment simple. Rejected: a framework, because the app has few screens.

@@ -7,3 +7,10 @@ server-smoke.out
 server-smoke.err
 server.js.backup
 .claude/
+
+# Real data never belongs in git
+*.db
+*.db-*
+f1-league-backup-*.json
+f1-independent-backup-*.json
+.env

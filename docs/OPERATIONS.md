@@ -1,0 +1,54 @@
+# Running a season
+
+## A normal race weekend
+
+Nothing needs to be done. Picks lock one minute before Qualifying, or before Sprint Qualifying on a Sprint weekend.
+Every six minutes the app looks for finished races without a score. It scores each one as soon as a complete and final
+result exists, then posts to Discord if that is set up.
+
+## When something needs you
+
+Open **Admin**. Each race shows one status:
+
+| Status | Meaning | What to do |
+|---|---|---|
+| Completed | Scored | Use Re-score if the stewards changed the result later |
+| Pending | Finished, waiting for the next check | Wait, or press Score |
+| Failed | A result was missing, incomplete or for another race. The reason is shown | The app keeps trying. If the data will not come, use Enter result, then Score |
+| Skipped | Nobody submitted picks, or it was dismissed | Nothing |
+| Needs review | Not scored by the 2026 app | Score it or dismiss it |
+
+**A new Google account has the same name as an imported player.** The person sees "waiting for approval". Compare the email
+address in Admin, then approve or reject. A rejected person gets a separate new player.
+
+**Someone has two records.** Use Merge players. It refuses if both records have a score for the same race.
+
+**A score must be corrected by hand.** Use Adjust score. The reason is visible to players.
+
+## Close a season
+
+1. Settle every race: score it or dismiss it.
+2. Choose the two world champions in Admin and press Close season.
+
+Bonuses are added once, the winner is fixed and the season moves to History.
+
+## Start the next season
+
+1. Copy `src/data/seasons/2026.json` to the new year. Update teams, drivers, car numbers, colors and the prize text.
+2. Update `src/data/driver-careers.json`, including its `as_of` date.
+3. Run `npm test`. A mistake in the team list stops the app from starting, with the reason.
+4. Release to the test environment with `F1_SEASON` set to the new year in **both** services. Check the calendar and submit a pick.
+5. Release to production, the data service first.
+
+Previous seasons stay in the same database. Players join a new season with their first pick.
+
+A season with a different number of cars needs a rule decision first: the picks for P21, P22 and the 11th team assume 22 cars.
+
+## Backups and restore
+
+With `TURSO_BACKUP_DATABASE_URL` set, a snapshot goes to a second database after changes and every six hours. The newest 180
+are kept. Admin can also download a full copy. Restore into an **empty** database:
+
+```bash
+TURSO_DATABASE_URL=... TURSO_AUTH_TOKEN=... node scripts/restore-backup.js backup.json
+```

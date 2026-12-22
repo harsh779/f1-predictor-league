@@ -6,6 +6,32 @@ session that introduced the practice and back-fills that day's commits.
 
 ---
 
+## 9.0.0 (unreleased)
+
+A rebuild of the server around permanent identities, one score ledger and refused bad data.
+
+### Fixed
+- A new season collided with the previous one, because rounds were stored without a year.
+- Only the latest race was ever scored. Earlier unscored races are now settled too, and later picks no longer replace them.
+- A result could be used for the wrong race. Results are matched by season and race, then checked for completeness.
+- Champion bonuses (+50 and +25) were promised but never awarded. Closing a season awards them.
+- Renaming a Google account disconnected a player from their picks.
+- A matching display name was enough to take over an unlinked player. An administrator now approves the link.
+- Re-scoring an imported round changed its scores to zero.
+- Everyone in a new league received the late joiner penalty.
+- Each viewer of the Live screen made separate requests to the data service. All viewers now share one.
+- Failed scoring attempts created more and more timers.
+- API failures returned a web page instead of an error.
+
+### Added
+- Administrators can enter a race result, dismiss a race, adjust a score with a reason and close a season.
+- Past seasons, database migrations, a restore script, automated behavior tests and CI.
+
+### Changed
+- The same driver may be used for more than one wildcard, as the published rules allowed.
+- Administrators can no longer set or reset a total. They add an adjustment that players can see.
+- The live wind speed is converted from metres per second. A forecast no longer shows an estimated track temperature.
+
 ## 2026-06-07 — Live race widget fixes (pre-investigation)
 
 Eight commits landed today fixing how the live widget falls back to the

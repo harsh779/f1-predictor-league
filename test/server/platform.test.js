@@ -1,0 +1,126 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { startApp, makeCalendar, HOUR, quiet, PICKS } = require('./helpers');
+const { splitMessage, createDiscord } = require('../../src/discord');
+const { repeat } = require('../../src/jobs');
+const { calendarProblem, normalizeRace } = require('../../src/calendar');
+const { parseNews } = require('../../src/live');
+
+test('issues 20 and 36: every API failure is JSON with a code', async t => {
+    const app = await startApp();
+    t.after(app.stop);
+    const ann = await app.addPlayer('Ann');
+    app.world.down = true;
+    for (const response of [await app.get('/api/next-race'), await app.post('/predict', PICKS, { as: ann })]) {
+        assert.equal(response.status, 503);
+        assert.equal(response.json.code, 'CALENDAR_UNAVAILABLE');
+    }
+    assert.equal((await app.get('/api/nope')).json.code, 'NOT_FOUND');
+    assert.equal((await app.get('/assets/missing.png')).status, 404);
+});
+
+test('issue 7: a hundred viewers cost the data service one set of requests', async t => {
+    const app = await startApp();
+    t.after(app.stop);
+    app.world.status = { live: true, stale: false, connected: true, session: { Name: 'Race' }, last_update: 'now' };
+    Object.assign(app.world.routes, { '/timing': { drivers: [{ driver_number: '1' }] }, '/race-control': [{ Message: 'GREEN' }, null], '/pits': { drivers: [] }, '/team-radio': { messages: [{ audio_url: 'https://livetiming.formula1.com/static/2026/x/y.mp3' }, { audio_url: 'https://elsewhere.test/a.mp3' }] }, '/weather': { AirTemp: '20', WindSpeed: '2' } });
+    const boards = await Promise.all(Array.from({ length: 100 }, () => app.get('/api/live/board')));
+    assert.ok(boards.every(board => board.status === 200 && board.json.live));
+    const counts = {};
+    app.world.requests.forEach(path => { counts[path] = (counts[path] || 0) + 1; });
+    assert.ok(Object.values(counts).every(count => count === 1), JSON.stringify(counts));
+    const board = boards[0].json;
+    assert.equal(board.raceControl.length, 1);
+    assert.equal(board.weather.windKmh, 7.2);
+    assert.deepEqual(board.teamRadio.map(item => item.audio_url), ['/api/live/radio-audio?path=2026%2Fx%2Fy.mp3', null]);
+});
+
+test('the last good calendar survives an outage and a restart', async t => {
+    const app = await startApp();
+    t.after(app.stop);
+    assert.equal((await app.get('/api/calendar')).json.length, 5);
+    app.world.down = true;
+    const { createCalendar } = require('../../src/calendar');
+    const restarted = createCalendar({ api: { read: async () => { throw new Error('down'); } }, db: app.db, season: 2026, log: quiet });
+    assert.equal((await restarted.load()).length, 5);
+});
+
+test('issue 5: an incomplete or wrong calendar is rejected', () => {
+    const races = makeCalendar(2026).map(normalizeRace);
+    assert.equal(calendarProblem(races, 2026), null);
+    assert.match(calendarProblem(races, 2027), /not the 2027/);
+    assert.match(calendarProblem([], 2026), /empty/);
+    assert.match(calendarProblem(races.filter(race => race.round !== 3), 2026), /not consecutive/);
+    assert.match(calendarProblem([races[0], { ...races[1], slug: races[0].slug }], 2026), /twice/);
+});
+
+test('issue 22: a failing job keeps one timer and backs off', async () => {
+    let running = 0; let most = 0; let runs = 0;
+    const stop = repeat('test', async () => { running += 1; runs += 1; most = Math.max(most, running); await new Promise(resolve => setTimeout(resolve, 5)); running -= 1; throw new Error('no'); },
+        { everyMs: 10, retryMs: 10, maxRetryMs: 40, firstMs: 1, log: quiet });
+    await new Promise(resolve => setTimeout(resolve, 200));
+    stop();
+    assert.equal(most, 1);
+    assert.ok(runs >= 3 && runs <= 9, `ran ${runs} times`);
+});
+
+test('Discord messages keep code blocks whole, retry when limited and never ping', async () => {
+    const parts = splitMessage(`Title\n\`\`\`\n${'row of text\n'.repeat(400)}\`\`\``);
+    assert.ok(parts.length > 1);
+    parts.forEach(part => { assert.ok(part.length <= 2000); assert.equal((part.match(/```/g) || []).length % 2, 0); });
+    const sent = [];
+    const http = { post: async (_url, body) => { sent.push(body); if (sent.length === 1) { const error = new Error('limited'); error.response = { status: 429, data: { retry_after: 0.01 } }; throw error; } } };
+    assert.equal(await createDiscord({ webhook: 'x', http, log: quiet, sleep: async () => {} }).send('@everyone hi'), true);
+    assert.equal(sent.length, 2);
+    assert.deepEqual(sent[1].allowed_mentions, { parse: [] });
+});
+
+test('one telemetry stream is shared and closed with the last viewer', async () => {
+    const { createLive } = require('../../src/live');
+    let opened = 0; let aborted = 0;
+    const live = createLive({ careers: { drivers: {} }, calendar: {}, api: { openStream: async (_path, signal) => { opened += 1; signal.addEventListener('abort', () => { aborted += 1; }); return new EventEmitter(); } } });
+    const viewer = () => { const req = new EventEmitter(); const res = { writeHead() {}, write() {}, end() {} }; live.subscribe('1', req, res); return req; };
+    const [a, b] = [viewer(), viewer()];
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(opened, 1);
+    a.emit('close');
+    assert.equal(aborted, 0);
+    b.emit('close');
+    assert.equal(aborted, 1);
+});
+
+test('news links must be https', () => {
+    const item = (link, title) => `<item><title><![CDATA[${title}]]></title><link>${link}</link></item>`;
+    assert.deepEqual(parseNews(item('javascript:alert(1)', 'bad') + item('https://ok.test/a', 'A &amp; B')).map(news => news.title), ['A & B']);
+});
+
+test('pages carry a strict content policy and no version of express', async t => {
+    const app = await startApp();
+    t.after(app.stop);
+    const response = await app.get('/api/config');
+    assert.match(response.headers.get('content-security-policy'), /script-src 'self';/);
+    assert.equal(response.headers.get('x-powered-by'), null);
+    assert.equal(response.json.teams.length, 11);
+    assert.equal(response.json.seasonStatus, 'upcoming');
+});
+
+test('too many writes are refused per player, not per household', async t => {
+    const app = await startApp();
+    t.after(app.stop);
+    const [ann, bob] = [await app.addPlayer('Ann'), await app.addPlayer('Bob')];
+    app.beforeLock(1);
+    const last = async player => { let response; for (let i = 0; i < 61; i += 1) response = await app.post('/api/draft-picks', { p1: 'x' }, { as: player }); return response; };
+    assert.equal((await last(ann)).json.code, 'RATE_LIMITED');
+    assert.equal((await app.post('/api/draft-picks', {}, { as: bob })).status, 200);
+});
+
+test('weather falls back to a forecast for the track and never invents a track temperature', async t => {
+    const app = await startApp({ now: Date.UTC(2026, 2, 7) - HOUR });
+    t.after(app.stop);
+    app.world.routes['/v1/forecast'] = { current: { time: '2026-03-07T00:00', temperature_2m: 21, relative_humidity_2m: 40, wind_speed_10m: 9, precipitation: 0 } };
+    const weather = (await app.get('/api/live/weather')).json;
+    assert.deepEqual([weather.source, weather.airTemp, weather.trackTemp], ['forecast', 21, null]);
+});

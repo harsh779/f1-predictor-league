@@ -1,0 +1,125 @@
+'use strict';
+
+const { AppError } = require('./errors');
+const { normalizeName } = require('./rules');
+
+const PLAYER = 'SELECT id, name, auth_id, email, is_admin, is_vip FROM players';
+
+/** Player identity. A player is their id; the name is only a label. */
+function createPlayers({ db, config, now = () => new Date().toISOString() }) {
+    const byAuthId = authId => (authId ? db.get(`${PLAYER} WHERE auth_id = ?`, [authId]) : null);
+    const byId = id => db.get(`${PLAYER} WHERE id = ?`, [Number(id) || 0]);
+    const isAdmin = player => Boolean(player.is_admin) || config.adminAuthIds.has(player.auth_id);
+
+    async function requireById(id) {
+        const player = await byId(id);
+        if (!player) throw new AppError(404, 'PLAYER_NOT_FOUND', 'That player does not exist.');
+        return player;
+    }
+
+    async function create({ name, authId = null, email = null }, executor = db) {
+        const { lastInsertRowid } = await executor.run(
+            'INSERT INTO players (name, auth_id, email, created_at) VALUES (?, ?, ?, ?)', [name, authId, email, now()]);
+        return Number(lastInsertRowid);
+    }
+
+    /**
+     * Sign in with a verified Google identity. A name match alone never hands over
+     * an existing record: an administrator has to approve that link.
+     */
+    async function signIn({ authId, name, email }) {
+        const label = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Player';
+        const known = await byAuthId(authId);
+        if (known) {
+            await db.run('UPDATE players SET name = ?, email = ? WHERE id = ?', [label, email || null, known.id]);
+            return { player: { ...known, name: label } };
+        }
+        const request = await db.get('SELECT status FROM link_requests WHERE auth_id = ?', [authId]);
+        if (request?.status === 'pending') return { pending: true };
+        if (!request) {
+            const unlinked = await db.all(`${PLAYER} WHERE auth_id IS NULL`);
+            const match = unlinked.find(player => normalizeName(player.name) === normalizeName(label));
+            if (match) {
+                await db.run('INSERT INTO link_requests (auth_id, google_name, google_email, player_id, requested_at) VALUES (?, ?, ?, ?, ?)',
+                    [authId, label, email || null, match.id, now()]);
+                return { pending: true };
+            }
+        }
+        return { player: await byId(await create({ name: label, authId, email })) };
+    }
+
+    return {
+        byAuthId, byId, requireById, create, signIn, isAdmin,
+
+        linkRequests: () => db.all(`SELECT r.id, r.google_name, r.google_email, r.player_id, p.name AS player_name, r.requested_at
+                                    FROM link_requests r JOIN players p ON p.id = r.player_id
+                                    WHERE r.status = 'pending' ORDER BY r.id`),
+
+        decideLink: (id, approve) => db.transaction(async tx => {
+            const request = await tx.get("SELECT * FROM link_requests WHERE id = ? AND status = 'pending'", [Number(id) || 0]);
+            if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'That request was already handled.');
+            if (approve) {
+                const { rowsAffected } = await tx.run('UPDATE players SET auth_id = ?, email = ? WHERE id = ? AND auth_id IS NULL',
+                    [request.auth_id, request.google_email, request.player_id]);
+                if (!rowsAffected) throw new AppError(409, 'ALREADY_LINKED', 'That player is already linked to a Google account.');
+            }
+            await tx.run('UPDATE link_requests SET status = ? WHERE id = ?', [approve ? 'approved' : 'rejected', request.id]);
+        }),
+
+        async list(season) {
+            return (await db.all(`SELECT p.id, p.name, p.is_vip, p.auth_id IS NOT NULL AS linked, e.player_id IS NOT NULL AS entered,
+                                         COALESCE((SELECT SUM(score) FROM score_entries s WHERE s.player_id = p.id AND s.season = ?), 0) AS total_score
+                                  FROM players p LEFT JOIN entrants e ON e.player_id = p.id AND e.season = ?
+                                  ORDER BY p.name COLLATE NOCASE`, [season, season]))
+                .map(row => ({ ...row, is_vip: Boolean(row.is_vip), linked: Boolean(row.linked), entered: Boolean(row.entered) }));
+        },
+
+        async setVip(id, vip) {
+            await requireById(id);
+            await db.run('UPDATE players SET is_vip = ? WHERE id = ?', [vip ? 1 : 0, id]);
+        },
+
+        /** Find an imported submission's player, or add an unlinked one. */
+        async resolveForImport(tx, submission) {
+            if (submission.player_id) {
+                const player = await tx.get(`${PLAYER} WHERE id = ?`, [Number(submission.player_id) || 0]);
+                if (!player) throw new AppError(400, 'INVALID_IMPORT', `No player has id ${submission.player_id}.`);
+                return player.id;
+            }
+            const name = String(submission.user_name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+            if (!name) throw new AppError(400, 'INVALID_IMPORT', 'Every submission needs a user_name or player_id.');
+            const matches = (await tx.all(PLAYER)).filter(player => normalizeName(player.name) === normalizeName(name));
+            if (matches.length > 1) throw new AppError(400, 'INVALID_IMPORT', `More than one player is called "${name}". Use player_id.`);
+            return matches[0]?.id || create({ name }, tx);
+        },
+
+        /** Move everything from a duplicate onto the real player, then remove the duplicate. */
+        merge: (sourceId, targetId) => db.transaction(async tx => {
+            const [source, target] = [Number(sourceId), Number(targetId)];
+            const found = await tx.all('SELECT id, auth_id FROM players WHERE id IN (?, ?)', [source, target]);
+            if (source === target || found.length !== 2) throw new AppError(400, 'INVALID_MERGE', 'Choose two different existing players.');
+            const clash = await tx.get(`SELECT a.race_name FROM score_entries a JOIN score_entries b
+                                        ON a.season = b.season AND a.race_slug = b.race_slug
+                                        WHERE a.player_id = ? AND b.player_id = ? AND a.kind IN ('prediction', 'imported') AND b.kind IN ('prediction', 'imported')`, [source, target]);
+            if (clash) throw new AppError(409, 'MERGE_CONFLICT', `Both players have a scored entry for ${clash.race_name}.`);
+            // A real score replaces the other record's missed-round penalty for the same race.
+            const dropPenalties = (from, keep) => tx.run(`DELETE FROM score_entries WHERE player_id = ? AND kind = 'no_submission'
+                AND EXISTS (SELECT 1 FROM score_entries k WHERE k.player_id = ? AND k.season = score_entries.season AND k.race_slug = score_entries.race_slug)`, [from, keep]);
+            await dropPenalties(target, source);
+            await dropPenalties(source, target);
+            await tx.run("DELETE FROM score_entries WHERE player_id = ? AND kind IN ('new_joiner', 'driver_champion', 'constructor_champion')", [source]);
+            await tx.run('UPDATE score_entries SET player_id = ? WHERE player_id = ?', [target, source]);
+            await tx.run('UPDATE prediction_log SET player_id = ? WHERE player_id = ?', [target, source]);
+            for (const table of ['predictions', 'drafts', 'season_picks', 'entrants']) {
+                await tx.run(`UPDATE OR IGNORE ${table} SET player_id = ? WHERE player_id = ?`, [target, source]);
+                await tx.run(`DELETE FROM ${table} WHERE player_id = ?`, [source]);
+            }
+            await tx.run('DELETE FROM link_requests WHERE player_id = ?', [source]);
+            const sourceAuth = found.find(player => player.id === source).auth_id;
+            await tx.run('DELETE FROM players WHERE id = ?', [source]);
+            if (sourceAuth) await tx.run('UPDATE players SET auth_id = ? WHERE id = ? AND auth_id IS NULL', [sourceAuth, target]);
+        })
+    };
+}
+
+module.exports = { createPlayers };
