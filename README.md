@@ -5,7 +5,8 @@ qualifying. The app locks the picks, scores each race from official timing data 
 It is a private, non-commercial project.
 
 - **App (this repository):** Node 22, Express, a libSQL/Turso database, and an installable web app without a build step.
-- **Data:** [f1-live-api](https://github.com/harsh779/f1-live-api) supplies the calendar, live timing and results.
+- **Live:** <https://f1-predictor-league.onrender.com>, season 2027. [How production is set up](docs/PRODUCTION.md).
+- **Data:** [f1-live-api](https://github.com/harsh779/f1-live-api) supplies the calendar, live timing and results. In production the app runs it inside its own service.
 
 ## Run it locally
 
@@ -13,10 +14,10 @@ It is a private, non-commercial project.
 npm ci
 ```
 
-Start f1-live-api on port 4100 (`PORT=4100 npm start` in its folder), then:
+Then start the app. It starts the data service itself:
 
 ```bash
-npm run dev
+F1_TIMING_API=embedded npm run dev
 ```
 
 Open <http://localhost:3000/auth/local-dev?as=admin> to sign in as a local administrator, or `?as=ann` as a player.
@@ -46,6 +47,7 @@ npm run test:weekend
 | `src/config.js` | Reads and checks every environment setting |
 | `src/rules.js` | The league's rules: checking and scoring picks. No database or network |
 | `src/scoring.js` | Scores, re-scores and closes a season |
+| `src/data-service.js` | Runs f1-live-api inside the app and starts it again after a crash |
 | `src/results.js` | Gets, checks and stores race results |
 | `src/calendar.js` | Trusted calendar, locks and the current race |
 | `src/league.js` | Picks, drafts and standings |
@@ -54,7 +56,7 @@ npm run test:weekend
 | `src/migrations/` | Database changes, applied once at start |
 | `src/data/seasons/` | Teams and drivers per season |
 | `public/` | The web app |
-| `test/` | Behavior tests |
+| `test/` | Behavior tests, simulated race weekends and a load test |
 
 Three ideas hold it together:
 
@@ -65,5 +67,7 @@ Three ideas hold it together:
 ## Guides
 
 - [Running a season](docs/OPERATIONS.md): race weekends, problems, closing a season and starting the next one
+- [Production](docs/PRODUCTION.md): what runs where, and what to check before the 2027 season
 - [Deploying](docs/DEPLOYMENT.md): test environment first, then production, and how to go back
 - [Decisions](docs/DECISIONS.md) and [changelog](CHANGELOG.md)
+- [How version 9 was built, tested and released](docs/history/2026-12-22-version-9.md)
