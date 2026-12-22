@@ -1,0 +1,1 @@
+const L=require('./lib');const c=L.cal(2027,72);c[0].hasSprint=true;const t=h=>new Date(Date.now()+h*36e5).toISOString();Object.assign(c[0].sessions,{sprint_qualifying:t(26),sprint:t(44)});L.mock(4400,{cal:c}).then(()=>console.log('mock up'));

@@ -1,0 +1,22 @@
+const {chromium}=require('playwright-core');const S=process.env.S;(async()=>{const b=await chromium.launch({channel:'chrome',headless:true});
+const c=await b.newContext({viewport:{width:390,height:844}});const p=await c.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));
+const w=ms=>p.waitForTimeout(ms);
+await p.goto('http://localhost:4202/auth/local-dev');await w(3500);
+console.log('SW:',await p.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();return r?(r.active?.state||'installing')+' '+(r.active||r.installing)?.scriptURL:'none'}),'| caches',await p.evaluate(()=>caches.keys()));
+await p.evaluate(()=>tab('predict'));await w(500);
+await p.click('#p1');await p.locator('#selector-grid button').nth(3).click();await w(2200);
+console.log('draft on server after pick:',await p.evaluate(()=>fetch('/api/draft-picks').then(r=>r.json())),'| errors:',errs.splice(0));
+await p.reload();await w(2500);console.log('P1 after reload:',JSON.stringify(await p.inputValue('#p1')));
+// full submit
+const v={p1:'George Russell',p2:'Kimi Antonelli',p3:'Charles Leclerc',p10:'Pierre Gasly',p11:'Liam Lawson',p21:'Fernando Alonso',p22:'Lance Stroll',c1:'Mercedes',c2:'Ferrari',c5:'Haas',c6:'Racing Bulls',c11:'Aston Martin',wl:'Lando Norris',sg:'Lando Norris',sl:'Oscar Piastri'};
+await p.evaluate(v=>{for(const k in v)document.getElementById(k).value=v[k]},v);await p.click('#sub-btn');await w(700);
+console.log('submit w/ same driver as race loser + sprint gainer:',await p.locator('.toast').allInnerTexts());
+await p.evaluate(()=>{document.getElementById('sg').value='Max Verstappen'});await p.click('#sub-btn');await w(700);console.log('valid submit:',(await p.locator('.toast').allInnerTexts()).slice(-1));
+errs.length=0;await p.evaluate(()=>tab('home'));await w(300);
+await c.setOffline(true);await p.reload().catch(e=>console.log('reload',e.message));await w(2500);
+console.log('OFFLINE: login wall shown:',await p.evaluate(()=>document.getElementById('auth').style.display));await p.screenshot({path:S+'/offline.png'});await c.setOffline(false);
+const p2=await c.newPage();await p2.goto('http://localhost:4202/?error=oauth_failed');await w(2500);console.log('login error message shown:',await p2.evaluate(()=>/fail|error|taken/i.test(document.body.innerText)));
+for(const t of['predict','standings','grid','rules'])0;
+await p2.setViewportSize({width:1440,height:900});await p2.goto('http://localhost:4200/auth/local-dev');await w(4000);await p2.screenshot({path:S+'/desk.png'});await p2.evaluate(()=>tab('standings'));await w(1500);await p2.screenshot({path:S+'/stand.png'});
+console.log('WDC last rows ok:',await p2.evaluate(async()=>{switchStandings('wdc',document.querySelectorAll('.standings-tab')[1]);await new Promise(r=>setTimeout(r,1500));return document.querySelectorAll('#wdc-body tr').length}));
+await b.close()})().catch(e=>{console.log('ERR',e.message);process.exit(1)});
