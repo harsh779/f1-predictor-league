@@ -124,3 +124,17 @@ test('weather falls back to a forecast for the track and never invents a track t
     const weather = (await app.get('/api/live/weather')).json;
     assert.deepEqual([weather.source, weather.airTemp, weather.trackTemp], ['forecast', 21, null]);
 });
+
+test('an embedded data service gets a private address, its own key and only its own settings', () => {
+    const { loadConfig } = require('../../src/config');
+    const { childEnv } = require('../../src/data-service');
+    const env = { F1_TIMING_API: 'embedded', PORT: '3000', F1_SEASON: '2027', TURSO_DATABASE_URL: 'libsql://both', TURSO_AUTH_TOKEN: 't', JWT_SECRET: 's', GOOGLE_CLIENT_SECRET: 'g', DISCORD_WEBHOOK: 'd', APP_URL: 'https://league.test' };
+    const config = loadConfig(env);
+    assert.equal(config.timingApi.url, 'http://127.0.0.1:4100');
+    assert.ok(config.timingApi.key.length >= 32);
+    assert.throws(() => loadConfig({ ...env, PORT: '4100' }), /must differ/);
+    const child = childEnv(config, env);
+    assert.deepEqual([child.HOST, child.PORT, child.F1_SEASON, child.TURSO_DATABASE_URL], ['127.0.0.1', '4100', '2027', 'libsql://both']);
+    assert.deepEqual(Object.keys(child).filter(key => /JWT|GOOGLE|DISCORD|APP_URL/.test(key)), []);
+    assert.equal(childEnv(config, { ...env, DATA_SERVICE_DATABASE_URL: 'libsql://own' }).TURSO_AUTH_TOKEN, '', 'the token of one database is never sent to another');
+});

@@ -43,6 +43,10 @@ function loadConfig(env = process.env) {
         throw new Error('Set both TURSO_BACKUP_DATABASE_URL and TURSO_BACKUP_AUTH_TOKEN, or neither');
     }
     const season = Number(env.F1_SEASON || 2026);
+    // "embedded" runs f1-live-api inside this service, reachable only from this machine.
+    const embedded = env.F1_TIMING_API === 'embedded';
+    const embeddedPort = Number(env.DATA_SERVICE_PORT || 4100);
+    if (embedded && embeddedPort === port) throw new Error('DATA_SERVICE_PORT must differ from PORT');
     return {
         version: buildVersion(),
         port,
@@ -51,7 +55,9 @@ function loadConfig(env = process.env) {
         season,
         seasonData: loadSeasonFile(season),
         jwtSecret: env.JWT_SECRET || 'local-development-only',
-        timingApi: { url: (env.F1_TIMING_API || 'http://localhost:4100').replace(/\/+$/, ''), key: env.F1_TIMING_API_KEY || '' },
+        timingApi: embedded
+            ? { embedded, url: `http://127.0.0.1:${embeddedPort}`, key: env.F1_TIMING_API_KEY || crypto.randomBytes(24).toString('hex') }
+            : { embedded, url: (env.F1_TIMING_API || 'http://localhost:4100').replace(/\/+$/, ''), key: env.F1_TIMING_API_KEY || '' },
         database: {
             url: env.TURSO_DATABASE_URL || `file:${path.resolve(__dirname, '..', 'local-preview.db')}`,
             authToken: env.TURSO_AUTH_TOKEN

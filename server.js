@@ -5,6 +5,7 @@ const { openDatabase } = require('./src/db');
 const { migrate } = require('./src/migrations');
 const { createServices, createApp } = require('./src/app');
 const { repeat, createReminders } = require('./src/jobs');
+const { startDataService } = require('./src/data-service');
 
 const MINUTE = 60_000;
 
@@ -15,6 +16,7 @@ async function main() {
     await migrate(db);
     await db.run("INSERT INTO seasons (season, status) VALUES (?, 'open') ON CONFLICT(season) DO NOTHING", [config.season]);
 
+    const dataService = config.timingApi.embedded ? startDataService(config) : null;
     const services = createServices({ config, db, backupDb });
     await services.backup.setup();
 
@@ -40,11 +42,14 @@ async function main() {
 
     const shutdown = () => {
         stops.forEach(stop => stop());
-        server.close(() => { db.close(); backupDb?.close(); process.exit(0); });
-        setTimeout(() => process.exit(0), 5000).unref();
+        const closed = new Promise(resolve => {
+            server.close(resolve);
+            setTimeout(resolve, 5000).unref(); // open live streams do not end by themselves
+        });
+        Promise.all([closed, dataService?.stop()]).finally(() => { db.close(); backupDb?.close(); process.exit(0); });
     };
-    process.on('SIGTERM', shutdown);
-    process.on('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
+    process.once('SIGINT', shutdown);
 }
 
 main().catch(error => {

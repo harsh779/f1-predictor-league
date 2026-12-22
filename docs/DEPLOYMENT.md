@@ -17,6 +17,17 @@ Create separate copies of everything, so a mistake cannot reach players:
 Set the same key in the app's `F1_TIMING_API_KEY` and the data service's `API_KEYS`: requests with a key have a much higher limit.
 Keep secrets only in the hosting service's settings.
 
+## One service for both
+
+With `F1_TIMING_API=embedded` the app starts f1-live-api itself, on an internal port that nobody outside can reach, and starts it
+again if it stops. One free hosting service is then enough. The app finds it in `F1_LIVE_API_DIR`, in `node_modules/f1-live-api`
+or in a folder next to this one. Both can share a database, because their tables have different names.
+
+- Formula 1 refuses some hosting companies. On 22 December 2026 it accepted Render without a proxy and refused Northflank.
+- Render gives a workspace 750 free hours a month, and an always-on service uses up to 744. Other free services in the same
+  workspace share those hours. When they run out, Render stops all of them until the next month.
+- Both together used about 195 MB of memory in simulated weekends. A real live session has not been measured.
+
 ## Release
 
 1. Merge to `staging`. CI must be green.

@@ -31,6 +31,7 @@ A rebuild of the server around permanent identities, one score ledger and refuse
 - An installed app that stayed open never learned about a new version or a changed entry list. It now asks when it returns from the background.
 
 ### Added
+- `F1_TIMING_API=embedded` runs the data service inside the app, so one free hosting service is enough.
 - Administrators can enter a race result, dismiss a race, adjust a score with a reason and close a season.
 - Past seasons, database migrations, a restore script, automated behavior tests and CI.
 
