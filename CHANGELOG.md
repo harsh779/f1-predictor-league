@@ -11,6 +11,14 @@ session that introduced the practice and back-fills that day's commits.
 ### Added
 - Admin can send a test message to Discord.
 
+### Changed
+- Live screens receive only the values that changed, and answers are compressed. One viewer uses about 1.1 MB an hour.
+- A backup after a change waits ten minutes, so that many changes make one backup.
+
+### Fixed
+- The pit stops panel always said "No stops yet".
+- About 50 people on one internet address, such as a mobile network, were refused live data. The limit is now 125.
+
 ## 9.0.0 - 2026-12-22
 
 A rebuild of the server around permanent identities, one score ledger and refused bad data.

@@ -10,6 +10,17 @@ const LIVE_MS = 5000;
 const IDLE_MS = 60000;
 const list = value => (Array.isArray(value) ? value : []).filter(Boolean);
 
+/** The server sends only what changed since the version this screen has (src/live-board.js). */
+function complete(last, answer) {
+  if (!answer.base) return answer;
+  const board = { ...last, ...answer };
+  if (answer.timing) {
+    const before = new Map(last.timing.drivers.map(row => [row.driver_number, row]));
+    board.timing = { drivers: answer.timing.drivers.map(row => ({ ...before.get(row.driver_number), ...row })) };
+  }
+  return board;
+}
+
 export default {
   title: 'Live',
   render(root, { signal }) {
@@ -19,13 +30,14 @@ export default {
     root.append(top, card('Session results', past));
     load(past, signal, results, pastSessions);
 
-    let timer; let mode = null; let feeds = null;
+    let timer; let mode = null; let feeds = null; let last = null;
     const tick = async () => {
       clearTimeout(timer);
       if (signal.aborted || document.hidden) return;
       let wait = IDLE_MS;
       try {
-        const board = await get('/api/live/board', { signal });
+        const answer = await get(`/api/live/board${last ? `?have=${encodeURIComponent(last.version)}` : ''}`, { signal });
+        const board = last = complete(last, answer);
         const isLive = board.live && list(board.timing?.drivers).length > 0;
         if (isLive) {
           wait = LIVE_MS;

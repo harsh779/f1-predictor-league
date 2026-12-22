@@ -48,8 +48,8 @@ function createBackup({ db, backupDb, log = console }) {
                                 checksum_sha256 TEXT NOT NULL, encoding TEXT NOT NULL, payload TEXT NOT NULL)`);
             await backupDb.run('CREATE INDEX IF NOT EXISTS idx_backup_snapshots_created_at ON f1_backup_snapshots (created_at DESC)');
         },
-        /** Snapshot soon after a change; many changes together make one snapshot. */
-        schedule(source, delayMs = 30_000) {
+        /** One snapshot for all changes within ten minutes. Each one leaves the hosting service in full, which counts as traffic. */
+        schedule(source, delayMs = 10 * 60_000) {
             if (!backupDb || timer) return;
             timer = setTimeout(() => {
                 timer = null;

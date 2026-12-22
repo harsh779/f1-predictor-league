@@ -20,9 +20,10 @@
   "dependencies": {
     "@libsql/client": "^0.17.4",
     "axios": "^1.19.0",
+    "compression": "^1.8.2",
     "express": "^5.2.1",
     "express-rate-limit": "^8.6.2",
-    "f1-live-api": "https://github.com/harsh779/f1-live-api/archive/cd5e65ab65d2b41c1b885f411bfb5ae37781c631.tar.gz",
+    "f1-live-api": "https://github.com/harsh779/f1-live-api/archive/66693b653bf38368858432f876b415d4657704aa.tar.gz",
     "jsonwebtoken": "^9.0.3"
   },
   "private": true,

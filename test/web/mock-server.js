@@ -63,7 +63,11 @@ function createMock() {
     '/api/seasons': () => [{ season: 2027, status: s.closed ? 'closed' : 'open', players: 10, winner: s.closed ? 'Asha Rao' : null }, { season: 2026, status: 'closed', players: 6, winner: 'Asha Rao', driver_champion: 'Kimi Antonelli', constructor_champion: 'Mercedes' }],
     '/api/standings/drivers': () => ({ source: 'live', standings: drivers.map((d, i) => ({ position: i + 1, name: d.name, team: d.team, points: 200 - i * 9, wins: i < 3 ? 3 - i : 0, podiums: i < 6 ? 6 - i : 0 })) }),
     '/api/standings/constructors': () => ({ source: 'live', standings: teams.map((t, i) => ({ position: i + 1, team: t.name, points: 380 - i * 31, wins: i < 2 ? 2 : 0 })) }),
-    '/api/live/board': liveBoard, '/api/live/weather': weather,
+    '/api/live/board': url => { // like the server: only the changes, for who has a version
+      if (s.scenario !== 'live') return liveBoard();
+      if (url.searchParams.get('have') !== 'v1') return { ...liveBoard(), version: 'v1' };
+      return { version: 'v1', base: 'v1', fetchedAt: iso(0), timing: { drivers: liveBoard().timing.drivers.map((row, i) => ({ driver_number: row.driver_number, ...(i === 1 && { gap_to_leader: '+9.876' }), ...(i === 9 && { in_pit: null }) })) } };
+    }, '/api/live/weather': weather,
     '/api/live/results': () => [['2027_R04_Sprint.json', 'Sprint', 'Miami Grand Prix', 4, '2027-05-01'], ['2027_R03_Race.json', 'Race', 'Japanese Grand Prix', 3, '2027-03-28'], ['2027_R03_Qualifying.json', 'Qualifying', 'Japanese Grand Prix', 3, '2027-03-27'], ['2027_R02_Race.json', 'Race', 'Chinese Grand Prix', 2, '2027-03-14']].map(([filename, session_name, meeting, round, date]) => ({ filename, session_name, session_type: session_name, meeting, round, date, circuit: races[round - 1][2] })),
     '/api/paddock-news': () => ({ items: [{ title: 'Teams confirm plans for the next round <b>"live"</b>', link: 'https://example.com/1', pubDate: iso(-5) }, { title: 'Bad link', link: 'javascript:alert(1)' }] }),
     '/api/admin/users': () => board.map(b => ({ id: b.player_id, name: b.name, total_score: b.total_score, is_vip: b.is_vip, linked: b.player_id !== 3 })),
@@ -98,7 +102,7 @@ function createMock() {
       if (p.startsWith('/api/live/results/')) return json(res, 200, p.includes('Sprint') ? { meta: {}, results: [] } : result());
       if (/^\/api\/players\/\d+\/scores$/.test(p)) return json(res, 200, [{ kind: 'prediction', round: 1, race_name: 'Australian Grand Prix', score: -6 }, { kind: 'no_submission', round: 2, race_name: 'Chinese Grand Prix', score: -15 }, { kind: 'prediction', round: 3, race_name: 'Japanese Grand Prix', score: 4 }, { kind: 'adjustment', round: null, race_name: null, score: 5, note: 'Late email picks' }]);
       if (p.startsWith('/api/driver-stats/')) { const name = p.split('/').pop(); const d = drivers.find(x => x.name === name); return json(res, 200, { name, number: d?.num, team: d?.team, teamColour: d?.color, nationality: 'British', dateOfBirth: '1998-02-15', championships: 0, wins: 6, podiums: 26, poles: 8, totalRaces: 154, debut: 2019, asOf: '2026-03' }); }
-      const out = get[p]?.();
+      const out = get[p]?.(url);
       if (out === undefined) return json(res, 404, { error: 'not_found', message: 'Not found', code: 'NOT_FOUND' });
       return Array.isArray(out) && typeof out[0] === 'number' ? json(res, ...out) : json(res, 200, out);
     }

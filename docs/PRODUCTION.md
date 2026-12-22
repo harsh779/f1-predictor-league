@@ -7,7 +7,7 @@ State on 22 December 2026.
 | App and data service | One free Render service, `f1-predictor-league`, region Singapore. Deploys `main` by itself |
 | Address | <https://f1-predictor-league.onrender.com> |
 | Database | Turso, `f1-league` |
-| Independent backup | Turso, `f1-league-backup`: after changes and every six hours |
+| Independent backup | Turso, `f1-league-backup`: ten minutes after a change and every six hours |
 | Sign-in | Google |
 | Test environment | Render service `f1-league-test` and Turso database `f1-league-test`. Paused when nobody tests |
 | Former data service | `f1-live-api` on Northflank. Paused and no longer used, because Formula 1 refuses that host |
@@ -26,6 +26,15 @@ The other settings hold secrets. `.env.example` explains each one. The build com
 
 Render gives the workspace 750 free hours a month. The app is always awake and uses up to 744. Any other free service in the same
 workspace can use up the rest, and then Render stops all of them, the league included, until the next month.
+
+## Free data
+
+Render's free plan includes 5 GB of outgoing data a month. Without a payment card, Render stops the services when it is used up.
+
+- One viewer used 1.08 MB an hour in a simulated race with 100 viewers, half of them with one driver's telemetry open
+  (`test/load/viewers.js`, 22 December 2026, measured locally, without the headers that Render adds).
+- The busiest month of 2027 is October, with 24 hours of sessions. 100 people watching every minute need about 2.6 GB.
+- Look at Render, Billing, Included Bandwidth after the first race weekend. A real session has not been measured.
 
 ## Before the first race of 2027
 

@@ -55,7 +55,7 @@ A season with a different number of cars needs a rule decision first: the picks 
 
 ## Backups and restore
 
-With `TURSO_BACKUP_DATABASE_URL` set, a snapshot goes to a second database after changes and every six hours. The newest 180
+With `TURSO_BACKUP_DATABASE_URL` set, a snapshot goes to a second database ten minutes after a change and every six hours. The newest 180
 are kept. Admin can also download a full copy. Restore into an **empty** database:
 
 ```bash

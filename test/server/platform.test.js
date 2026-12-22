@@ -35,7 +35,31 @@ test('issue 7: a hundred viewers cost the data service one set of requests', asy
     const board = boards[0].json;
     assert.equal(board.raceControl.length, 1);
     assert.equal(board.weather.windKmh, 7.2);
-    assert.deepEqual(board.teamRadio.messages.map(item => item.audio_url), ['/api/live/radio-audio?path=2026%2Fx%2Fy.mp3', null]);
+    assert.deepEqual(board.teamRadio.messages.map(item => item.audio_url), ['/api/live/radio-audio?path=2026%2Fx%2Fy.mp3', undefined]);
+});
+
+test('the live board is small, and details come again only when they changed', async t => {
+    const app = await startApp();
+    t.after(app.stop);
+    app.world.status = { live: true, stale: false, connected: true, session: { Name: 'Race' }, last_update: 'now' };
+    Object.assign(app.world.routes, {
+        '/timing': { drivers: [{ driver_number: '1', position: '1', headshot_url: 'https://x.test/a.png', in_pit: false, retired: true, sectors: [{ value: '29.1', segments: [1, 2] }] }] },
+        '/race-control': [{ Message: 'GREEN', Utc: 'x', Flag: 'GREEN' }], '/team-radio': { messages: [] }, '/weather': {},
+        '/pits': { drivers: [{ driver_number: '1', acronym: 'NOR', total_stops: 1, pit_stops: [{ stop_number: 1, lap: 18, compound: 'HARD' }] }, { driver_number: '2', total_stops: 0, pit_stops: [] }] }
+    });
+    const first = await app.get('/api/live/board');
+    assert.deepEqual(first.json.timing.drivers, [{ driver_number: '1', position: '1', retired: true, sectors: [{ value: '29.1' }] }]);
+    assert.deepEqual(first.json.pits.drivers, [{ driver_number: '1', acronym: 'NOR', total_stops: 1, pit_stops: [{ stop_number: 1, lap: 18, compound: 'HARD' }] }]);
+    assert.equal(first.headers.get('content-encoding'), 'gzip');
+    app.world.routes['/timing'] = { drivers: [{ driver_number: '2', position: '1' }, { driver_number: '1', position: '2', gap_to_leader: '+1.4', sectors: [{ value: '29.1' }] }] };
+    app.world.now += 10_000;
+    const again = (await app.get(`/api/live/board?have=${first.json.version}`)).json;
+    assert.equal(again.base, first.json.version);
+    assert.equal(again.raceControl, undefined);
+    assert.deepEqual(again.timing.drivers, [{ driver_number: '2', position: '1', sectors: [] }, { driver_number: '1', position: '2', gap_to_leader: '+1.4', retired: null }]);
+    const unknown = (await app.get('/api/live/board?have=old')).json;
+    assert.equal(unknown.base, undefined);
+    assert.equal(unknown.raceControl.length, 1);
 });
 
 test('the last good calendar survives an outage and a restart', async t => {

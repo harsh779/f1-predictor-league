@@ -53,6 +53,7 @@ npm run test:weekend
 | `src/league.js` | Picks, drafts and standings |
 | `src/players.js` | Player identity, account linking and merging |
 | `src/live.js` | One shared live board for all viewers, weather, news |
+| `src/live-board.js` | What each viewer receives: only the values that changed |
 | `src/migrations/` | Database changes, applied once at start |
 | `src/data/seasons/` | Teams and drivers per season |
 | `public/` | The web app |
