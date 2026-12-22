@@ -1,6 +1,8 @@
 FROM node:22-alpine
 
 ENV NODE_ENV=production
+# The embedded data service needs a folder that the unprivileged user may write to.
+ENV DATA_DIR=/tmp/f1-live-api
 WORKDIR /app
 
 COPY package*.json ./
