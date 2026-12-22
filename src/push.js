@@ -74,6 +74,8 @@ function createPush({ db, config, players, send = webpush.sendNotification, log 
         /** Devices of this season's players without submitted picks for a race. A draft does not count. */
         devicesWithoutPicks: (season, slug) => db.all(`SELECT d.* FROM push_subscriptions d JOIN entrants e ON e.player_id = d.player_id AND e.season = ? WHERE NOT EXISTS
             (SELECT 1 FROM predictions p WHERE p.season = e.season AND p.race_slug = ? AND p.player_id = d.player_id)`, [season, slug]),
+        devicesScoredIn: (season, slug) => db.all(`SELECT * FROM push_subscriptions WHERE player_id IN
+            (SELECT player_id FROM score_entries WHERE season = ? AND race_slug = ? AND kind IN ('prediction', 'imported', 'no_submission'))`, [season, slug]),
         async adminDevices() {
             const rows = await db.all('SELECT d.*, p.auth_id, p.is_admin FROM push_subscriptions d JOIN players p ON p.id = d.player_id');
             return rows.filter(row => players.isAdmin(row));

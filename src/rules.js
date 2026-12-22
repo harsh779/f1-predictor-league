@@ -141,7 +141,9 @@ function buildOutcome({ race, sprint }) {
         raceLosers: extremes(race, fieldSize, drop),
         sprintGainers: sprint ? extremes(sprint, sprint.length, gain) : [],
         sprintLosers: sprint ? extremes(sprint, sprint.length, drop) : [],
-        hasSprint: Boolean(sprint)
+        hasSprint: Boolean(sprint),
+        names: new Map([...race, ...(sprint || [])].map(row => [normalizeName(row.driver), row.driver])),
+        out: new Set(race.filter(row => row.out).map(row => normalizeName(row.driver)))
     };
 }
 
@@ -172,6 +174,33 @@ function scorePicks(picks, outcome) {
     };
 }
 
+/**
+ * The same score, pick by pick, for people: what was picked, what happened, and the points.
+ * `exact` counts exact places and correct wildcards. It decides a tie.
+ */
+function explainScore(picks, outcome) {
+    const { drivers, teams, wildcards } = scorePicks(picks, outcome);
+    const lines = [
+        ...drivers.map(item => ({ field: item.field, pick: item.pick, result: `P${item.actual}`, ...(outcome.out.has(normalizeName(item.pick)) && { out: true }), points: item.points })),
+        ...teams.map(item => ({ field: item.field, pick: item.pick, result: item.actual, points: item.points })),
+        ...wildcards.map(item => ({
+            field: item.field, pick: item.pick, points: item.points,
+            result: outcome[WILDCARD_PICKS.find(({ field }) => field === item.field).key].map(name => outcome.names.get(name)).join(', ')
+        }))
+    ];
+    return { exact: [...drivers, ...teams].filter(item => item.points === RULES.exact).length + wildcards.filter(item => item.points > 0).length, lines };
+}
+
+/** Places for rows that are already in order. Equal points and equal exact calls share a place. */
+function withPlaces(rows) {
+    let place = 0;
+    return rows.map((row, index) => {
+        const before = rows[index - 1];
+        if (!before || before.total_score !== row.total_score || before.exact !== row.exact) place = index + 1;
+        return { ...row, place };
+    });
+}
+
 function missedRoundScore(scores) {
     return Math.min(...scores) + RULES.missedRoundPenalty;
 }
@@ -182,5 +211,5 @@ function newJoinerScore(establishedTotals) {
 
 module.exports = {
     RULES, PICK_FIELDS, WILDCARD_PICKS, normalizeName, normalizeTeam, cleanPicks, validatePicks,
-    validateClassification, buildOutcome, scorePicks, missedRoundScore, newJoinerScore
+    validateClassification, buildOutcome, scorePicks, explainScore, withPlaces, missedRoundScore, newJoinerScore
 };

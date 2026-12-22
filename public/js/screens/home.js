@@ -103,7 +103,7 @@ export function ranked(rows) {
   let place = 0;
   // Who has no scored race yet stands below the others, without a place.
   const isNew = row => row.races === 0 && rows[0].races > 0;
-  return rows.map((row, i) => { if (!i || row.total_score !== rows[i - 1].total_score) place = i + 1; return isNew(row) ? { ...row, place: '\u00b7', isNew: true } : { ...row, place }; });
+  return rows.map((row, i) => { if (!i || row.total_score !== rows[i - 1].total_score || row.exact !== rows[i - 1].exact) place = i + 1; return isNew(row) ? { ...row, place: '\u00b7', isNew: true } : { ...row, place }; });
 }
 
 function leaderList(rows) {

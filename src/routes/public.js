@@ -59,6 +59,7 @@ module.exports = function publicRoutes({ health, invites, requireSession, requir
     router.get('/calendar', async (_req, res) => res.json(await calendar.load()));
     router.get('/seasons', requirePlayer, requireMember, async (_req, res) => res.json(await league.seasons()));
     router.get('/season-leaderboard', requirePlayer, requireMember, async (req, res) => res.json(await league.publicStandings(seasonParam(req, config.season))));
+    router.get('/players/:id/scores/:slug', requirePlayer, requireMember, async (req, res) => res.json(await league.explain(req.params.id, req.params.slug, seasonParam(req, config.season))));
     router.get('/players/:id/scores', requirePlayer, requireMember, async (req, res) => res.json(await league.scoresOf(req.params.id, seasonParam(req, config.season))));
 
     for (const table of ['drivers', 'constructors']) {
