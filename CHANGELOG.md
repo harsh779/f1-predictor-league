@@ -9,7 +9,9 @@ session that introduced the practice and back-fills that day's commits.
 ## Unreleased
 
 ### Added
-- New players need an invitation link or code. Current players do not.
+- Anyone can sign in and watch: live timing, calendar, news and the world championship. At most 100 people who only watch.
+- The league, with its table, names and picks, needs the invitation link or code. Members never need it again.
+- Playing is confirmed once per season, with the consequences in view. Before that nobody is in the table or gets penalties.
 - Reminders as notifications on Android, iPhone and computers, for players who have not submitted.
 - Administrators get a notification when something breaks, and GitHub checks the app from outside.
 - The raw feed of each session is recorded, to test with real data.
@@ -24,6 +26,8 @@ session that introduced the practice and back-fills that day's commits.
 - A backup after a change waits ten minutes, so that many changes make one backup.
 
 ### Fixed
+- Someone who joined between the lock and the race would have been penalized for that race.
+- A new player without a scored race stood at the top of the table with zero, and could have been named the winner.
 - Updates of the built-in data service did not reach production, because the host kept an old copy. It now builds with `npm ci`.
 - A Discord reminder for a race would not have been repeated in the next season.
 - The pit stops panel always said "No stops yet".

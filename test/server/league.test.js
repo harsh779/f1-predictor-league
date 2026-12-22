@@ -10,7 +10,7 @@ test('picks: save, replace, lock and stay secret until the lock', async t => {
     const ann = await app.addPlayer('Ann');
     const bob = await app.addPlayer('Bob');
     app.beforeLock(1);
-    assert.equal((await app.post('/predict', PICKS)).json.code, 'AUTH_REQUIRED');
+    assert.equal((await app.post('/predict', PICKS, { anonymous: true })).json.code, 'AUTH_REQUIRED');
     assert.equal((await app.post('/predict', { ...PICKS, p1: '' }, { as: ann })).json.code, 'INVALID_PICKS');
     await app.post('/predict', PICKS, { as: ann });
     await app.post('/predict', { ...PICKS, w_race_loser: 'Max Verstappen' }, { as: ann });
@@ -53,6 +53,7 @@ test('300 simultaneous submissions are all saved', async t => {
     const players = [];
     for (let i = 0; i < 300; i += 1) players.push(await app.addPlayer(`Player ${i}`));
     app.beforeLock(1);
+    for (const player of players) await app.services.league.play(player.id);
     const statuses = [];
     // Fifty connections at a time, as a browser population would arrive through a proxy.
     for (let i = 0; i < players.length; i += 50) {
@@ -94,7 +95,7 @@ test('admin routes refuse players and visitors', async t => {
     assert.ok(routes.length > 18);
     for (const [method, route] of routes) {
         const body = method === 'POST' ? {} : undefined;
-        assert.equal((await app.call(method, route, { body })).status, 401, route);
+        assert.equal((await app.call(method, route, { body, anonymous: true })).status, 401, route);
         assert.equal((await app.call(method, route, { body, as: ann })).status, 403, route);
     }
 });

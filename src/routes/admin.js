@@ -109,7 +109,7 @@ module.exports = function adminRoutes({ config, calendar, league, players, scori
         done(res, 'Players merged.');
     });
     const inviteAnswer = code => ({ code, link: `${config.appUrl}/?invite=${code}` });
-    router.get('/admin/invite', async (_req, res) => res.json(inviteAnswer(await invites.current())));
+    router.get('/admin/invite', async (_req, res) => res.json({ ...inviteAnswer(await invites.current()), watchers: await players.watchers(), watcherLimit: players.WATCHER_LIMIT }));
     router.post('/admin/invite', async (_req, res) => done(res, 'New invitation made. The old one no longer works.', inviteAnswer(await invites.renew())));
 
     router.get('/admin/recordings', async (_req, res) => res.json((await api.read('/recordings', { ttlMs: 30_000 })).value));

@@ -4,7 +4,9 @@ const { AppError } = require('./errors');
 const { normalizeName } = require('./rules');
 const { forgetLegacyAccount } = require('./migrations/001-season-model');
 
-const PLAYER = 'SELECT id, name, auth_id, email, is_admin, is_vip FROM players';
+const PLAYER = 'SELECT id, name, auth_id, email, is_admin, is_vip, member FROM players';
+/** Free hosting has a monthly data limit, and reaching it would stop the app for the players too. */
+const WATCHER_LIMIT = 100;
 
 /** People may share a name. Wherever that happens, show the player number too. */
 function withDistinctName(row, _index, rows) {
@@ -19,27 +21,34 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
     const known = new Map(); // signed-in account → checked until
     const isAdmin = player => Boolean(player.is_admin) || config.adminAuthIds.has(player.auth_id);
 
+    const isMember = player => Boolean(player.member) || isAdmin(player);
+    const watchers = async () => (await db.get('SELECT COUNT(*) AS n FROM players WHERE member = 0 AND former = 0')).n;
+
     async function requireById(id) {
         const player = await byId(id);
         if (!player) throw new AppError(404, 'PLAYER_NOT_FOUND', 'That player does not exist.');
         return player;
     }
 
-    async function create({ name, authId = null, email = null }, executor = db) {
+    async function create({ name, authId = null, email = null, member = true }, executor = db) {
         const { lastInsertRowid } = await executor.run(
-            'INSERT INTO players (name, auth_id, email, created_at) VALUES (?, ?, ?, ?)', [name, authId, email, now()]);
+            'INSERT INTO players (name, auth_id, email, member, created_at) VALUES (?, ?, ?, ?, ?)', [name, authId, email, member ? 1 : 0, now()]);
         return Number(lastInsertRowid);
     }
 
+    const admit = id => db.run('UPDATE players SET member = 1 WHERE id = ?', [id]);
+
     /**
      * Sign in with a verified Google identity. A name match alone never hands over
-     * an existing record: an administrator has to approve that link. A new player needs an invitation.
+     * an existing record: an administrator has to approve that link.
+     * Without an invitation a new person can only watch.
      */
     async function signIn({ authId, name, email, invited = false }) {
         const label = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Player';
         const known = await byAuthId(authId);
         if (known) {
             await db.run('UPDATE players SET name = ?, email = ? WHERE id = ?', [label, email || null, known.id]);
+            if (invited) await admit(known.id);
             return { player: { ...known, name: label } };
         }
         const request = await db.get('SELECT status FROM link_requests WHERE auth_id = ?', [authId]);
@@ -53,12 +62,12 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
                 return { pending: true };
             }
         }
-        if (!invited) return { uninvited: true };
-        return { player: await byId(await create({ name: label, authId, email })) };
+        if (!invited && await watchers() >= WATCHER_LIMIT) return { full: true };
+        return { player: await byId(await create({ name: label, authId, email, member: invited })) };
     }
 
     return {
-        byAuthId, byId, requireById, create, signIn, isAdmin,
+        byAuthId, byId, requireById, create, signIn, isAdmin, isMember, admit, watchers, WATCHER_LIMIT,
 
         linkRequests: () => db.all(`SELECT r.id, r.google_name, r.google_email, r.player_id, p.name AS player_name, r.requested_at
                                     FROM link_requests r JOIN players p ON p.id = r.player_id
@@ -68,7 +77,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
             const request = await tx.get("SELECT * FROM link_requests WHERE id = ? AND status = 'pending'", [Number(id) || 0]);
             if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'That request was already handled.');
             if (approve) {
-                const { rowsAffected } = await tx.run('UPDATE players SET auth_id = ?, email = ? WHERE id = ? AND auth_id IS NULL',
+                const { rowsAffected } = await tx.run('UPDATE players SET auth_id = ?, email = ?, member = 1 WHERE id = ? AND auth_id IS NULL',
                     [request.auth_id, request.google_email, request.player_id]);
                 if (!rowsAffected) throw new AppError(409, 'ALREADY_LINKED', 'That player is already linked to a Google account.');
             }
@@ -76,11 +85,11 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
         }),
 
         async list(season) {
-            return (await db.all(`SELECT p.id, p.name, p.is_vip, p.is_admin, p.auth_id, p.auth_id IS NOT NULL AS linked, e.player_id IS NOT NULL AS entered,
+            return (await db.all(`SELECT p.id, p.name, p.is_vip, p.is_admin, p.member, p.auth_id, p.auth_id IS NOT NULL AS linked, e.player_id IS NOT NULL AS entered,
                                          COALESCE((SELECT SUM(score) FROM score_entries s WHERE s.player_id = p.id AND s.season = ?), 0) AS total_score
                                   FROM players p LEFT JOIN entrants e ON e.player_id = p.id AND e.season = ?
                                   WHERE p.former = 0 ORDER BY p.name COLLATE NOCASE`, [season, season]))
-                .map(withDistinctName).map(({ is_admin, auth_id, ...row }) => ({ ...row, admin: isAdmin({ is_admin, auth_id }), is_vip: Boolean(row.is_vip), linked: Boolean(row.linked), entered: Boolean(row.entered) }));
+                .map(withDistinctName).map(({ is_admin, auth_id, ...row }) => ({ ...row, admin: isAdmin({ is_admin, auth_id }), member: isMember({ is_admin, auth_id, member: row.member }), is_vip: Boolean(row.is_vip), linked: Boolean(row.linked), entered: Boolean(row.entered) }));
         },
 
         /** Whether an account still has a player. Remembered for ten minutes, because the Live screen asks every five seconds. */
@@ -147,7 +156,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
                 return { id: matches[0], key: normalizeName(name) };
             });
             const keys = [...added.keys()];
-            const created = await db.batch(keys.map(key => ({ sql: 'INSERT INTO players (name, created_at) VALUES (?, ?)', args: [added.get(key), now()] })));
+            const created = await db.batch(keys.map(key => ({ sql: 'INSERT INTO players (name, member, created_at) VALUES (?, 1, ?)', args: [added.get(key), now()] })));
             const newIds = new Map(keys.map((key, index) => [key, Number(created[index].lastInsertRowid)]));
             const resolved = wanted.map(item => item.id || newIds.get(item.key));
             if (new Set(resolved).size !== resolved.length) throw new AppError(400, 'INVALID_IMPORT', 'The same player appears twice.');
@@ -157,7 +166,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
         /** Move everything from a duplicate onto the real player, then remove the duplicate. */
         merge: (sourceId, targetId) => db.transaction(async tx => {
             const [source, target] = [Number(sourceId), Number(targetId)];
-            const found = await tx.all('SELECT id, auth_id FROM players WHERE id IN (?, ?)', [source, target]);
+            const found = await tx.all('SELECT id, auth_id, member FROM players WHERE id IN (?, ?)', [source, target]);
             if (source === target || found.length !== 2) throw new AppError(400, 'INVALID_MERGE', 'Choose two different existing players.');
             const clash = await tx.get(`SELECT a.race_name FROM score_entries a JOIN score_entries b
                                         ON a.season = b.season AND a.race_slug = b.race_slug
@@ -188,6 +197,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
             await tx.run('DELETE FROM link_requests WHERE player_id = ?', [source]);
             const sourceAuth = found.find(player => player.id === source).auth_id;
             await tx.run('DELETE FROM players WHERE id = ?', [source]);
+            if (found.some(player => player.member)) await tx.run('UPDATE players SET member = 1 WHERE id = ?', [target]);
             if (sourceAuth) await tx.run('UPDATE players SET auth_id = ? WHERE id = ? AND auth_id IS NULL', [sourceAuth, target]);
         })
     };

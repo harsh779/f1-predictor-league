@@ -15,9 +15,9 @@ export default {
     const columns = h('div', { class: 'columns' },
       h('div', { class: 'stack home-weekend' }, card('Track and weather', weather), card('Weekend schedule', weekend)),
       h('div', { class: 'stack' }, card('Paddock news', news)));
-    root.append(hero, columns, card('League leaders', board));
+    root.append(hero, columns, state.me.member ? card('League leaders', board) : card('The league', h('p', { class: 'muted' }, 'Friends predict every race here and compete in a table. It is by invitation.'), h('div', { class: 'button-row' }, linkButton('#/join', 'I have an invitation', 'secondary'))));
 
-    pushOffer().then(offer => { if (offer && !signal.aborted) hero.after(offer); }, () => {});
+    if (state.me.playing) pushOffer().then(offer => { if (offer && !signal.aborted) hero.after(offer); }, () => {});
 
     const race = shared(() => nextRace(signal));
     const leaders = shared(() => getSaved('/api/season-leaderboard', { signal }));
@@ -26,12 +26,12 @@ export default {
     load(hero, signal, async () => {
       const r = await race();
       const [rows, seasons, saved] = await Promise.all([
-        complete(r) ? leaders() : null,
-        complete(r) ? getSaved('/api/seasons', { signal }) : null,
-        r.status === 'open' ? myPicks(r, signal) : null
+        complete(r) && state.me.member ? leaders() : null,
+        complete(r) && state.me.member ? getSaved('/api/seasons', { signal }) : null,
+        r.status === 'open' && state.me.member ? myPicks(r, signal) : null
       ]);
       return { r, rows, closed: seasons?.find(x => x.season === r.season)?.status === 'closed', mine: saved };
-    }, ({ r, rows, closed, mine }) => complete(r) ? seasonHero(r, rows, closed) : raceHero(r, mine || {}, signal, redraw), { rows: 5 });
+    }, ({ r, rows, closed, mine }) => complete(r) ? seasonHero(r, rows || [], closed) : state.me.member ? raceHero(r, mine || {}, signal, redraw) : watcherHero(r, signal, redraw), { rows: 5 });
 
     // Between seasons there is no weekend to show, so its column is left out.
     race().then(r => { columns.classList.toggle('single', complete(r)); }, () => { columns.classList.add('single'); });
@@ -41,19 +41,27 @@ export default {
     }, trackCard);
     load(weekend, signal, race, schedule, { rows: 5 });
     load(news, signal, () => getSaved('/api/paddock-news', { signal }), newsList);
-    load(board, signal, leaders, rows => leaderList(rows), { rows: 5 });
+    if (state.me.member) load(board, signal, leaders, rows => leaderList(rows), { rows: 5 });
   }
 };
+
+const raceTitle = r => h('div', { class: 'hero-main' },
+  h('p', { class: 'eyebrow' }, `Round ${r.round} of ${r.totalRounds}`, r.hasSprint && h('span', { class: 'tag tag-gold' }, 'Sprint weekend')),
+  h('h1', { class: 'hero-title' }, flag(r, 'flag-large'), shortRace(r.name)),
+  h('p', { class: 'muted' }, [r.circuit, dateRange(r.sessions)].filter(Boolean).join(' \u00b7 ')));
+
+/** For people who only watch: the next session instead of picks. */
+const watcherHero = (r, signal, redraw) => [raceTitle(r), h('div', { class: 'hero-action' },
+  r.nextSession ? [h('p', { class: 'label' }, `${r.nextSession.label} starts in`), countdownView(r.nextSession.time, signal, redraw), h('p', { class: 'fine' }, `${dateTime(r.nextSession.time)} ${zone(r.nextSession.time)}`)]
+    : h('p', {}, 'The race weekend is over.'),
+  linkButton('#/live', 'Live timing'))];
 
 function raceHero(r, { submitted, draft, unknown } = {}, signal, redraw) {
   const open = r.status === 'open';
   const fields = requiredFields(r.hasSprint);
   const done = filledCount(draft, r.hasSprint);
   return [
-    h('div', { class: 'hero-main' },
-      h('p', { class: 'eyebrow' }, `Round ${r.round} of ${r.totalRounds}`, r.hasSprint && h('span', { class: 'tag tag-gold' }, 'Sprint weekend')),
-      h('h1', { class: 'hero-title' }, flag(r, 'flag-large'), shortRace(r.name)),
-      h('p', { class: 'muted' }, [r.circuit, dateRange(r.sessions)].filter(Boolean).join(' \u00b7 '))),
+    raceTitle(r),
     h('div', { class: 'hero-action' },
       open ? [
         h('p', { class: 'label' }, 'Picks lock in'),
@@ -87,13 +95,15 @@ function seasonHero(r, rows = [], closed) {
       first && h('p', { class: 'muted' }, `${signed(table[0].total_score)} points after ${plural(r.totalRounds, 'round')}.`,
         names(2) && ` Second place: ${names(2)}.`),
       !closed && h('p', { class: 'notice' }, 'Champion bonuses have not been added yet, so the final order can still change.')),
-    h('div', { class: 'hero-action' }, linkButton('#/standings', closed ? 'Final standings' : 'Standings'), linkButton('#/history', 'Past seasons', 'secondary'))
+    h('div', { class: 'hero-action' }, linkButton('#/standings', closed ? 'Final standings' : 'Standings'), state.me.member && linkButton('#/history', 'Past seasons', 'secondary'))
   ];
 }
 
 export function ranked(rows) {
   let place = 0;
-  return rows.map((row, i) => { if (!i || row.total_score !== rows[i - 1].total_score) place = i + 1; return { ...row, place }; });
+  // Who has no scored race yet stands below the others, without a place.
+  const isNew = row => row.races === 0 && rows[0].races > 0;
+  return rows.map((row, i) => { if (!i || row.total_score !== rows[i - 1].total_score) place = i + 1; return isNew(row) ? { ...row, place: '\u00b7', isNew: true } : { ...row, place }; });
 }
 
 function leaderList(rows) {
@@ -104,7 +114,7 @@ function leaderList(rows) {
   if (mine && !top.includes(mine)) top.push(mine);
   return [h('ol', { class: 'leaders' }, top.map(r => h('li', { class: r === mine && 'is-me' },
     h('span', { class: ['place', `place-${r.place}`] }, r.place), h('span', { class: 'grow' }, properName(r.name), r === mine && h('small', {}, ' You')),
-    h('b', { class: 'num' }, signed(r.total_score))))), h('a', { class: 'more-link', href: '#/standings' }, 'Full standings')];
+    h('b', { class: 'num' }, r.isNew ? 'New' : signed(r.total_score))))), h('a', { class: 'more-link', href: '#/standings' }, 'Full standings')];
 }
 
 function schedule(r) {

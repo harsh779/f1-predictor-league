@@ -79,9 +79,13 @@ async function createWorld(t, { season, calendar, slug, truth }) {
     // Somebody who is signed in. No expiry, because the clock jumps by months.
     const anyone = `f1_session=${jwt.sign({ auth_id: 'dev_visitor' }, 'weekend')}`;
     let entered = null;
+    /** Picks of somebody who has not confirmed yet are sent again after confirming. */
     const app = async (method, target, options) => {
         if (!options?.cookie) await (entered ||= open('GET', '/auth/local-dev?as=visitor').catch(error => { entered = null; throw error; }));
-        return open(method, target, { cookie: anyone, ...options });
+        const answer = await open(method, target, { cookie: anyone, ...options });
+        if (answer.json?.code !== 'NOT_PLAYING') return answer;
+        await open('POST', '/api/play', { ...options, body: {} });
+        return open(method, target, options);
     };
     const api = target => request(`http://127.0.0.1:${PORTS.api}`, 'GET', target, { headers: { 'x-api-key': 'weekend-key' } }).then(response => response.json);
     async function until(what, check, ms = 20_000) {

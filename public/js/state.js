@@ -1,7 +1,13 @@
-import { getWithAge } from './api.js';
+import { events, getSaved, getWithAge } from './api.js';
 import { setServerTime } from './format.js';
 
+/** `me.member`: was invited and sees the league. `me.playing`: confirmed to play this season. Everybody else only watches. */
 export const state = { config: null, me: null };
+
+export async function membershipChanged() {
+  state.me = await getSaved('/api/me');
+  events.dispatchEvent(new Event('membership'));
+}
 
 export async function nextRace(signal) {
   const { data, isStale } = await getWithAge('/api/next-race', { signal });

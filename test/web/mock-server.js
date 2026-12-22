@@ -31,12 +31,12 @@ const race = (i, lockIn) => {
 const pickSet = n => { const d = i => drivers[(i * 7 + n * 3) % 22].name; const t = i => teams[(i * 3 + n) % 11].name; return { p1: d(0), p2: d(1), p3: d(2), p10: d(3), p11: d(4), p21: d(5), p22: d(6), c1: t(0), c2: t(1), c5: t(2), c6: t(3), c11: t(4), w_race_loser: d(1), w_sprint_gainer: d(8), w_sprint_loser: d(1) }; };
 const names = ['Asha Rao', 'Ben Carter', 'Chen Li', 'Dev Player', HOSTILE, 'Elena Rossi', 'Farid Nasser', 'Grace Kim', 'Hugo Martin', 'Ines Costa'];
 const totals = [-12, -18, -18, -31, -40, -44, -52, -61, -70, -95];
-const board = names.map((name, i) => ({ player_id: i + 1, name, total_score: totals[i], is_vip: i === 0 ? 1 : 0, season_driver: drivers[i].name, season_constructor: teams[i % 11].name }));
+const board = names.map((name, i) => ({ player_id: i + 1, name, total_score: totals[i], races: 3, is_vip: i === 0 ? 1 : 0, season_driver: drivers[i].name, season_constructor: teams[i % 11].name }));
 const result = () => ({ meta: { meeting: 'Japanese Grand Prix', session_name: 'Race', session_type: 'Race', archive_path: 'x/' }, drivers: Object.fromEntries(drivers.map(d => [d.num, { name: d.name.replace(/\S+$/, s => s.toUpperCase()), team: d.team, team_color: d.color }])),
   results: drivers.map((d, i) => ({ position: i + 1, driver_number: String(d.num), gap_to_leader: i ? `+${(i * 3.217).toFixed(3)}` : null, best_lap_time: `1:3${i % 10}.${100 + i}`, laps_completed: i > 19 ? 31 : 53, retired: i > 19, stints: [{ compound: 'MEDIUM' }, { compound: 'HARD' }] })) });
 
 function createMock() {
-  const s = { scenario: 'open', isAdmin: true, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [], failPost: null, delayPost: 0, serverAhead: 0, slug: null };
+  const s = { scenario: 'open', isAdmin: true, member: true, playing: true, newcomer: false, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [], failPost: null, delayPost: 0, serverAhead: 0, slug: null };
   const lockIn = () => (s.scenario === 'open' ? 30 : -2);
   const nextRace = () => {
     const status = { open: 'open', locked: 'locked', live: 'locked', complete: 'season_complete' }[s.scenario];
@@ -56,10 +56,10 @@ function createMock() {
   const adminStatus = ['completed', 'needs_review', 'failed', 'locked'];
   const get = {
     '/api/config': () => ({ version: s.version, season: 2027, seasonStatus: s.scenario === 'complete' ? 'complete' : 'active', teams, devLogin: true, rules: { exact: 2, missPerPosition: -1, wildcard: 5, driverChampion: 50, constructorChampion: 25, missedRoundPenalty: -5, newJoinerPenalty: -5, lockMinutes: 1, uniqueWildcards: false, prizeText: null } }),
-    '/api/me': () => ({ id: 4, name: 'Dev Player', isAdmin: s.isAdmin }), '/api/next-race': nextRace, '/api/calendar': () => races.map((_, i) => race(i, lockIn())),
+    '/api/me': () => ({ id: 4, name: 'Dev Player', isAdmin: s.isAdmin, member: s.member, playing: s.playing, prizeText: s.member ? 'The winner receives a prize.' : null }), '/api/next-race': nextRace, '/api/calendar': () => races.map((_, i) => race(i, lockIn())),
     '/api/my-prediction': () => s.predictions && { season: 2027, race_slug: nextRace().slug, ...s.predictions }, '/api/draft-picks': () => s.draft && { season: 2027, race_slug: nextRace().slug, ...s.draft }, '/api/season-picks': () => ({ ...s.seasonPicks, seasonLockTime: iso(s.scenario === 'open' ? 30 : -400), seasonLocked: s.scenario !== 'open' }),
     '/api/predictions': () => s.scenario === 'open' ? [403, { error: 'hidden', message: 'Picks are hidden until the lock.', code: 'PICKS_HIDDEN' }] : s.scenario === 'complete' ? [] : names.map((user_name, i) => ({ player_id: i + 1, user_name, round: 4, race_name: 'Miami Grand Prix', submitted_at: iso(-4), ...pickSet(i) })),
-    '/api/season-leaderboard': () => board,
+    '/api/season-leaderboard': () => (s.newcomer ? [...board, { player_id: 11, name: 'Nia New', total_score: 0, races: 0, is_vip: 0, season_driver: null, season_constructor: null }] : board),
     '/api/seasons': () => [{ season: 2027, status: s.closed ? 'closed' : 'open', players: 10, winner: s.closed ? 'Asha Rao' : null }, { season: 2026, status: 'closed', players: 6, winner: 'Asha Rao', driver_champion: 'Kimi Antonelli', constructor_champion: 'Mercedes' }],
     '/api/standings/drivers': () => ({ source: 'live', standings: drivers.map((d, i) => ({ position: i + 1, name: d.name, team: d.team, points: 200 - i * 9, wins: i < 3 ? 3 - i : 0, podiums: i < 6 ? 6 - i : 0 })) }),
     '/api/standings/constructors': () => ({ source: 'live', standings: teams.map((t, i) => ({ position: i + 1, team: t.name, points: 380 - i * 31, wins: i < 2 ? 2 : 0 })) }),
@@ -71,9 +71,9 @@ function createMock() {
     '/api/live/results': () => [['2027_R04_Sprint.json', 'Sprint', 'Miami Grand Prix', 4, '2027-05-01'], ['2027_R03_Race.json', 'Race', 'Japanese Grand Prix', 3, '2027-03-28'], ['2027_R03_Qualifying.json', 'Qualifying', 'Japanese Grand Prix', 3, '2027-03-27'], ['2027_R02_Race.json', 'Race', 'Chinese Grand Prix', 2, '2027-03-14']].map(([filename, session_name, meeting, round, date]) => ({ filename, session_name, session_type: session_name, meeting, round, date, circuit: races[round - 1][2] })),
     '/api/paddock-news': () => ({ items: [{ title: 'Teams confirm plans for the next round <b>"live"</b>', link: 'https://example.com/1', pubDate: iso(-5) }, { title: 'Bad link', link: 'javascript:alert(1)' }] }),
     '/api/push/key': () => ({ key: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM' }),
-    '/api/admin/invite': () => ({ code: 'BOXBOX22', link: 'http://localhost/?invite=BOXBOX22' }),
+    '/api/admin/invite': () => ({ code: 'BOXBOX22', link: 'http://localhost/?invite=BOXBOX22', watchers: 12, watcherLimit: 100 }),
     '/api/admin/recordings': () => ({ recordings: [{ session: '2027-03-12_Bahrain_Grand_Prix_Practice_1', started: iso(-30), parts: 12, bytes: 812345 }] }),
-    '/api/admin/users': () => board.map(b => ({ id: b.player_id, name: b.name, total_score: b.total_score, is_vip: b.is_vip, linked: b.player_id !== 3, admin: b.player_id === 4 })),
+    '/api/admin/users': () => board.map(b => ({ id: b.player_id, name: b.name, total_score: b.total_score, is_vip: b.is_vip, linked: b.player_id !== 3, admin: b.player_id === 4, member: b.player_id !== 9, entered: b.player_id < 8 })),
     '/api/admin/link-requests': () => [{ id: 1, google_name: 'Chen Li', google_email: 'chen@example.test', player_id: 3, player_name: 'Chen Li', requested_at: iso(-3) }],
     '/api/admin/races': () => races.map((r, i) => ({ round: i + 1, slug: r[0].toLowerCase(), name: `${r[0]} Grand Prix`, status: adminStatus[i] || 'open', detail: i === 1 ? 'No picks were submitted.' : i === 2 ? 'The race classification is incomplete.' : null, picks: i === 1 ? 0 : i < 4 ? 9 : 0 }))
   };
@@ -83,6 +83,7 @@ function createMock() {
     '/api/finalize': data => ({ success: true, message: 'Scored.', results: [{ round: data.round || 3, name: 'Japanese Grand Prix', status: 'completed', message: 'Scored.' }] }),
     '/api/push/test': () => ({ success: true, message: 'Sent. It should appear in a few seconds.' }),
     '/api/admin/invite': () => ({ success: true, message: 'New invitation made. The old one no longer works.', code: 'PITLANE3', link: 'http://localhost/?invite=PITLANE3' }),
+    '/api/play': () => { s.playing = true; }, '/api/join': data => { if (/^BOXBOX22$/i.test(data.code)) s.member = true; else return { success: false }; },
     '/api/admin/remove-player': () => ({ success: true, message: 'Removed.' }),
     '/api/admin/test-discord': () => ({ success: true, message: 'Test message sent. Look for it in the Discord channel.' }),
     '/api/rescore': () => ({ success: true, message: 'Round 1 scored again.', changes: [{ player_id: 1, name: 'Asha Rao', before: -6, after: -4 }] })
@@ -97,6 +98,7 @@ function createMock() {
       if (s.fail && p.startsWith(s.fail)) return json(res, 500, { error: 'server_error', message: 'The server had a problem. Please try again.', code: 'SERVER' });
       if (!s.signedIn && !['/api/config', '/api/next-race'].includes(p)) return json(res, 401, { error: 'unauthorized', message: 'Please sign in.', code: 'AUTH_REQUIRED' });
       if (req.method === 'POST' && s.delayPost) await new Promise(resolve => setTimeout(resolve, s.delayPost));
+      if (!s.member && /^\/(predict|api\/(season-|players|seasons|predictions|my-pred|draft|push))/.test(p)) return json(res, 403, { message: 'This part is for the league.', code: 'MEMBERS_ONLY' });
       if (req.method === 'POST' && s.failPost === p) return json(res, 500, { message: 'The server had a problem. Please try again.', code: 'SERVER' });
       if (req.method === 'POST') { s.posts.push({ path: p, data }); return json(res, 200, post[p]?.(data) || { success: true }); }
       if (p.startsWith('/api/live/telemetry/stream/')) {

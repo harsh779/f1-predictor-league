@@ -1,11 +1,12 @@
 import { h, fill, icon } from '../dom.js';
 import { getSaved, post, remember } from '../api.js';
-import { driverByName, myPicks, nextRace, state, teamByName } from '../state.js';
+import { driverByName, membershipChanged, myPicks, nextRace, state, teamByName } from '../state.js';
 import { dateTime, shortRace, time } from '../format.js';
 import { countdownView, emptyState, linkButton, load, pageHead, segments, teamBar, busy } from '../ui.js';
 import { openPicker } from '../picker.js';
 import { toast } from '../toast.js';
 import { missedRoundText } from './rules.js';
+import { card } from '../ui.js';
 
 const GROUPS = [
   { title: 'Podium', group: 'driver', fields: [['p1', 'Winner', 'P1'], ['p2', 'Second', 'P2'], ['p3', 'Third', 'P3']] },
@@ -30,6 +31,11 @@ export default {
     const champions = h('div');
     const body = h('div', { class: 'pick-body' });
     root.append(predictTabs('predict'), body, champions);
+    if (!state.me.playing) {
+      const start = () => { root.replaceChildren(); this.render(root, { signal }); };
+      load(body, signal, () => nextRace(signal), race => (race.status === 'season_complete' ? view({ race }) : playCard(race, start)), { rows: 5 });
+      return;
+    }
     const reload = () => load(body, signal, async () => {
       const race = await nextRace(signal);
       if (race.status === 'season_complete') return { race };
@@ -43,6 +49,22 @@ export default {
     }, { rows: 2 });
   }
 };
+
+/** Asked once per season. Without a yes nobody is in the table, gets penalties or owes anything. */
+function playCard(race, start) {
+  const { rules } = state.config;
+  return [pageHead(`Play the ${race.season} season?`, 'You can also just follow the league, for as long as you like.'),
+    card('What playing means', h('ul', { class: 'rules' }, [
+      'Every race counts from now on, until the end of the season.', missedRoundText(rules),
+      `After the first scored round, a new player starts ${Math.abs(rules.newJoinerPenalty)} points below the last place.`,
+      state.me.prizeText, 'You cannot leave on your own during the season. Ask the league administrator.'
+    ].filter(Boolean).map(line => h('li', {}, line))),
+    h('div', { class: 'button-row' },
+      h('button', { class: 'btn btn-primary', type: 'button', on: { click: event => busy(event.currentTarget, async () => {
+        try { await post('/api/play'); await membershipChanged(); toast('You are playing. Good luck.', { kind: 'success' }); start(); } catch (error) { toast(error.message, { kind: 'error' }); }
+      }) } }, 'Yes, I want to play'),
+      linkButton('#/standings', 'Just follow the league', 'secondary')))];
+}
 
 function view({ race, submitted, draft, unknown }, signal, reload) {
   if (race.status === 'season_complete') return emptyState(`The ${race.season} season is complete`, 'Picks open again when the next season starts.', linkButton('#/standings', 'Final standings'));

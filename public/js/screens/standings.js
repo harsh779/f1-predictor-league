@@ -12,11 +12,11 @@ const KINDS = { no_submission: 'No picks submitted', new_joiner: 'Joined late', 
 export default {
   title: 'Standings',
   render(root, { signal, params: [first, second] }) {
-    const tab = ['drivers', 'constructors'].includes(first) ? first : 'league';
+    const tab = ['drivers', 'constructors'].includes(first) ? first : state.me.member ? 'league' : 'drivers';
     const season = Number(first === 'season' ? second : 0) || state.config.season;
     const body = h('div');
     const head = h('div');
-    root.append(head, segments('Standings', TABS, tab), body);
+    root.append(head, segments('Standings', TABS.filter(t => state.me.member || t.id !== 'league'), tab), body);
     head.append(pageHead('Standings', tab === 'league' ? `${season} league` : `${state.config.season} world championship`));
     if (tab !== 'league') return load(body, signal, () => getSaved(`/api/standings/${tab}`, { signal }), data => championship(data, tab === 'drivers'), { rows: 10 });
     getSaved('/api/seasons', { signal }).then(seasons => {
@@ -29,7 +29,7 @@ export default {
 };
 
 function league(rows, season, signal) {
-  if (!rows.length) return emptyState('No scores yet', 'The table starts after the first scored round.');
+  if (!rows.length) return emptyState('No players yet', 'The table fills as people confirm that they play.');
   const leader = rows[0].total_score;
   return [h('div', { class: 'table-wrap' }, h('table', { class: 'table table-league' },
     h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Pos'), h('th', {}, 'Player'), h('th', { class: 'wide-only' }, 'Champion picks'), h('th', { class: 'num wide-only' }, 'Behind'), h('th', { class: 'num' }, 'Points'), h('th', {}, h('span', { class: 'sr-only' }, 'Rounds')))),
@@ -43,8 +43,8 @@ function league(rows, season, signal) {
         h('td', { class: 'num' }, h('span', { class: ['place', `place-${row.place}`] }, row.place)),
         h('td', { class: 'strong' }, properName(row.name), row.player_id === state.me.id && h('small', { class: 'you' }, 'You'), row.is_vip ? h('span', { class: 'tag tag-gold' }, 'VIP') : null),
         h('td', { class: 'wide-only muted' }, [row.season_driver, row.season_constructor].filter(Boolean).join(' / ') || 'No pick'),
-        h('td', { class: 'num wide-only muted' }, row.total_score === leader ? '\u00b7' : leader - row.total_score),
-        h('td', { class: 'num total' }, signed(row.total_score)), h('td', { class: 'num' }, toggle)), detail];
+        h('td', { class: 'num wide-only muted' }, row.isNew || row.total_score === leader ? '\u00b7' : leader - row.total_score),
+        h('td', { class: 'num total' }, row.isNew ? 'New' : signed(row.total_score)), h('td', { class: 'num' }, toggle)), detail];
     })))), h('p', { class: 'fine' }, 'Scores are usually negative. Closest to zero, or above it, wins.')];
 }
 

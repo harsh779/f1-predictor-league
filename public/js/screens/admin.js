@@ -132,8 +132,9 @@ const backups = () => card('Backups', h('p', { class: 'muted' }, 'A full copy of
 
 function invitation() {
   const body = h('div');
-  const show = ({ link, code }) => body.replaceChildren(
-    h('p', {}, 'Code: ', h('strong', {}, code)),
+  let room = null;
+  const show = ({ link, code, watchers, watcherLimit }) => body.replaceChildren(
+    h('p', {}, 'Code: ', h('strong', {}, code)), (room ??= h('p', { class: 'fine' }, `Only watching: ${watchers} of ${watcherLimit}. Remove some in Players to make room.`)),
     h('div', { class: 'button-row' },
       action('Share invitation', async () => {
         if (navigator.share) return navigator.share({ title: 'F1 Strategy League', text: 'Join our F1 prediction league:', url: link }).catch(() => {});
@@ -141,7 +142,7 @@ function invitation() {
       }, 'primary'),
       action('Make a new code', b => run(b, () => post('/api/admin/invite'), { after: show, ask: { title: 'Make a new invitation?', message: 'The old link stops working at once. Current players are not affected.', confirm: 'Make new code' } }))));
   get('/api/admin/invite').then(show, error => body.replaceChildren(h('p', { class: 'muted' }, error.message)));
-  return card('Invitation', h('p', { class: 'muted' }, 'New players need this link or code. Current players never do.'), body);
+  return card('Invitation', h('p', { class: 'muted' }, 'Anyone can sign in and watch. This link or code lets people into the league. Members never need it again.'), body);
 }
 
 function recordings(signal) {
@@ -176,7 +177,7 @@ function playerList(rows, after) {
     input('Points to add (use minus to remove)', { name: 'points', type: 'number', step: 1, required: true }), input('Reason', { name: 'reason', required: true, maxlength: 120 }), h('div', { class: 'button-row end' }, h('button', { class: 'btn btn-primary' }, 'Save adjustment'))) });
   const others = rows.map(r => ({ value: r.id, label: properName(r.name) }));
   return [h('div', { class: 'table-wrap' }, h('table', { class: 'table' }, h('thead', {}, h('tr', {}, h('th', {}, 'Player'), h('th', {}, 'Account'), h('th', { class: 'num' }, 'Points'), h('th', {}, h('span', { class: 'sr-only' }, 'Actions')))),
-    h('tbody', {}, rows.map(r => h('tr', {}, h('td', { class: 'strong' }, properName(r.name), r.is_vip ? h('span', { class: 'tag tag-gold' }, 'VIP') : null), h('td', { class: 'muted' }, r.linked ? 'Linked' : 'Not linked'), h('td', { class: 'num' }, signed(r.total_score)),
+    h('tbody', {}, rows.map(r => h('tr', {}, h('td', { class: 'strong' }, properName(r.name), r.is_vip ? h('span', { class: 'tag tag-gold' }, 'VIP') : null), h('td', { class: 'muted' }, !r.linked ? 'Not linked' : r.entered ? 'Playing' : r.member ? 'Invited' : 'Watching'), h('td', { class: 'num' }, signed(r.total_score)),
       h('td', {}, h('div', { class: 'button-row end' }, action(r.is_vip ? 'Remove VIP' : 'Make VIP', b => run(b, () => post('/api/admin/toggle-vip', { playerId: r.id, vipStatus: !r.is_vip }), { done: 'VIP status changed.', after })), action('Adjust', () => adjust(r)), !r.admin && action('Remove', b => run(b, () => post('/api/admin/remove-player', { playerId: r.id }), { after, ask: { title: `Remove ${properName(r.name)}?`, message: 'Their sign-in, email, notifications and everything in the current season are deleted. This cannot be undone. Past seasons keep the name and scores. To play again they need an invitation and start as a new player.', confirm: 'Remove player', danger: true } }))))))))),
   h('h3', {}, 'Merge a duplicate player'), form((v, button) => v.source === v.target ? toast('Choose two different players.', { kind: 'error' }) : run(button, () => post('/api/admin/merge-driver', { sourceId: Number(v.source), targetId: Number(v.target) }), { done: 'Players merged.', after, ask: { title: 'Merge these players?', message: 'The duplicate\u2019s history moves to the player you keep, and the duplicate is removed. This cannot be undone.', confirm: 'Merge', danger: true } }),
     h('div', { class: 'form-row' }, select('Duplicate to remove', 'source', others), select('Player to keep', 'target', others)), h('div', { class: 'button-row' }, h('button', { class: 'btn btn-secondary' }, 'Merge players')))];

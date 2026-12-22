@@ -66,12 +66,27 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
 
     const readPicks = row => ({ ...JSON.parse(row.picks), submitted_at: row.submitted_at });
 
+    /** Players of this season. Nobody becomes one without saying so, because every race then counts. */
+    const isPlaying = async playerId => Boolean(await db.get('SELECT 1 AS yes FROM entrants WHERE season = ? AND player_id = ?', [season, playerId]));
+    async function requirePlaying(playerId) {
+        if (!await isPlaying(playerId)) throw new AppError(409, 'NOT_PLAYING', 'Confirm first that you want to play this season.');
+    }
+
     return {
-        openRace,
+        openRace, isPlaying,
+
+        async play(playerId) {
+            const { seasonComplete } = await calendar.current();
+            if (seasonComplete) throw new AppError(403, 'SEASON_COMPLETE', `The ${season} season is over.`);
+            const { sql, args } = joinStatement(playerId);
+            await db.run(sql, args);
+            onChange('player-joined');
+        },
 
         async submit(playerId, raw, receivedAt) {
             const race = await openRace(receivedAt, raw?.race_slug);
             const picks = checked(raw, race);
+            await requirePlaying(playerId);
             await db.batch([...pickStatements(race, playerId, picks, 'player-submit'),
                 { sql: 'DELETE FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', args: [season, race.slug, playerId] }]);
             onChange('prediction-submit');
@@ -130,19 +145,21 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             const team = seasonData.teams.find(item => normalizeTeam(item.name) === normalizeTeam(constructor));
             const name = seasonData.teams.flatMap(item => item.drivers).find(item => normalizeName(item.name) === normalizeName(driver))?.name;
             if (!team || !name) throw new AppError(400, 'INVALID_PICKS', 'Choose a driver and a constructor from this season\'s grid.');
-            // Champion picks alone do not enter anyone into the races. The first race pick does.
+            await requirePlaying(playerId);
             await db.run(`INSERT INTO season_picks (season, player_id, driver, constructor, saved_at) VALUES (?, ?, ?, ?, ?)
                           ON CONFLICT (season, player_id) DO UPDATE SET driver = excluded.driver, constructor = excluded.constructor, saved_at = excluded.saved_at`,
             [season, playerId, name, team.name, timestamp()]);
             onChange('season-picks');
         },
 
+        /** Scores are usually negative, so somebody without a scored race comes last, not first with zero. */
         standings: (forSeason = season) => db.all(`
-            SELECT p.id AS player_id, p.name, p.is_vip, COALESCE(SUM(s.score), 0) AS total_score, sp.driver AS season_driver, sp.constructor AS season_constructor
+            SELECT p.id AS player_id, p.name, p.is_vip, COALESCE(SUM(s.score), 0) AS total_score,
+                   COALESCE(SUM(s.kind IN ('prediction', 'imported', 'no_submission')), 0) AS races, sp.driver AS season_driver, sp.constructor AS season_constructor
             FROM entrants e JOIN players p ON p.id = e.player_id
             LEFT JOIN score_entries s ON s.player_id = p.id AND s.season = e.season
             LEFT JOIN season_picks sp ON sp.player_id = p.id AND sp.season = e.season
-            WHERE e.season = ? GROUP BY p.id ORDER BY total_score DESC, p.name COLLATE NOCASE`, [forSeason])
+            WHERE e.season = ? GROUP BY p.id ORDER BY races > 0 DESC, total_score DESC, p.name COLLATE NOCASE`, [forSeason])
             .then(rows => rows.map(withDistinctName).map(row => ({ ...row, is_vip: Boolean(row.is_vip) }))),
 
         /** Standings as players may see them: champion picks stay secret until they lock. */

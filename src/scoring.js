@@ -2,7 +2,7 @@
 
 const { AppError } = require('./errors');
 const { buildOutcome, scorePicks, missedRoundScore, newJoinerScore, normalizeName, normalizeTeam, RULES } = require('./rules');
-const { raceStart } = require('./calendar');
+const { lockOf, raceStart } = require('./calendar');
 const { plainText } = require('./discord');
 
 const RACE_KINDS = "('prediction', 'imported', 'no_submission')";
@@ -55,6 +55,7 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
             }));
             const missed = missedRoundScore([...scored.values()].map(item => item.breakdown.total));
             const established = entrants.filter(entrant => entrant.races > 0).map(entrant => entrant.total);
+            const lastChance = Math.min(lockOf(race)?.lockTime.getTime() ?? Infinity, raceStart(race));
             const statements = [];
             const add = (playerId, kind, score, extra = {}) => statements.push({
                 sql: 'INSERT INTO score_entries (season, player_id, kind, round, race_slug, race_name, score, picks, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -62,8 +63,8 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
             });
             for (const entrant of entrants) {
                 const entry = scored.get(entrant.player_id);
-                // Nobody is penalized for a race that happened before they joined.
-                if (!entry && Date.parse(entrant.joined_at) > raceStart(race)) continue;
+                // Nobody is penalized for a race they could no longer pick when they joined.
+                if (!entry && Date.parse(entrant.joined_at) >= lastChance) continue;
                 if (entry) add(entrant.player_id, 'prediction', entry.breakdown.total, { picks: entry.picks });
                 else add(entrant.player_id, 'no_submission', missed);
                 // Catch-up penalty: only for someone joining a league that has already scored a race.
@@ -193,7 +194,7 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
             ]));
             await tx.run(`UPDATE seasons SET winner_id = (SELECT e.player_id FROM entrants e JOIN players p ON p.id = e.player_id
                 LEFT JOIN score_entries s ON s.player_id = e.player_id AND s.season = e.season WHERE e.season = ?
-                GROUP BY e.player_id ORDER BY COALESCE(SUM(s.score), 0) DESC, p.name COLLATE NOCASE LIMIT 1) WHERE season = ?`, [season, season]);
+                GROUP BY e.player_id ORDER BY COALESCE(SUM(s.kind IN ${RACE_KINDS}), 0) > 0 DESC, COALESCE(SUM(s.score), 0) DESC, p.name COLLATE NOCASE LIMIT 1) WHERE season = ?`, [season, season]);
         });
         const table = await league.standings();
         onChange('season-closed');

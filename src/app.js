@@ -60,7 +60,7 @@ function createApp(services) {
     const auth = createAuth({ ...services, limiter: limit(20) });
     const context = {
         heavyLimiter: limit(30),
-        ...services, requireSession: auth.requireSession, requirePlayer: auth.requirePlayer, requireAdmin: auth.requireAdmin,
+        ...services, requireSession: auth.requireSession, requirePlayer: auth.requirePlayer, requireMember: auth.requireMember, requireAdmin: auth.requireAdmin,
         writeLimiter: limit(60, true), adminLimiter: limit(60, true), streamLimiter: limit(60)
     };
 

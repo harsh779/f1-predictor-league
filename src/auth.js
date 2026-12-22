@@ -43,12 +43,18 @@ function createAuth({ config, players, invites, limiter, http = axios, log = con
         if (!authId) throw denied;
         const player = await players.byAuthId(authId);
         if (!player) throw denied;
-        req.player = { id: player.id, name: player.name, isAdmin: players.isAdmin(player) };
+        req.player = { id: player.id, name: player.name, isAdmin: players.isAdmin(player), member: players.isMember(player) };
         next();
     }
 
     function requireAdmin(req, _res, next) {
         if (!req.player?.isAdmin) throw new AppError(403, 'FORBIDDEN', 'Only an administrator can do that.');
+        next();
+    }
+
+    /** The league itself: names, scores and picks. Comes after requirePlayer. */
+    function requireMember(req, _res, next) {
+        if (!req.player?.member) throw new AppError(403, 'MEMBERS_ONLY', 'This part is for the league. You need an invitation.');
         next();
     }
 
@@ -76,10 +82,14 @@ function createAuth({ config, players, invites, limiter, http = axios, log = con
             }, { timeout: 10_000 });
             const { data: user } = await http.get('https://www.googleapis.com/oauth2/v2/userinfo', { headers: { Authorization: `Bearer ${token.access_token}` }, timeout: 10_000 });
             if (!user.id) throw new Error('Google returned no account id');
-            const { player, pending, uninvited } = await players.signIn({
-                authId: `google_${user.id}`, name: user.name, email: user.verified_email === false ? null : user.email, invited: await invites.matches(invite)
+            const invited = await invites.matches(invite);
+            // A wrong code is never ignored: the person expects to join the league.
+            const known = await players.byAuthId(`google_${user.id}`);
+            if (invite && !invited && !(known && players.isMember(known))) return res.redirect('/?error=invite_wrong');
+            const { player, pending, full } = await players.signIn({
+                authId: `google_${user.id}`, name: user.name, email: user.verified_email === false ? null : user.email, invited
             });
-            if (uninvited) return res.redirect(invite ? '/?error=invite_wrong' : '/?error=invite_needed');
+            if (full) return res.redirect('/?error=watchers_full');
             if (pending) return res.redirect('/?error=name_pending');
             startSession(res, player);
             res.redirect('/');
@@ -107,7 +117,7 @@ function createAuth({ config, players, invites, limiter, http = axios, log = con
         });
     }
 
-    return { router, requireSession, requirePlayer, requireAdmin };
+    return { router, requireSession, requirePlayer, requireMember, requireAdmin };
 }
 
 module.exports = { createAuth };

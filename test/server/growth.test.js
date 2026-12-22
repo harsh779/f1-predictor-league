@@ -16,16 +16,21 @@ async function join(app, id, invite) {
     return joinAs(app, invite);
 }
 
-test('a new person needs the invitation, and a player never needs it again', async t => {
+test('a new person without the invitation only watches, and a member never needs it again', async t => {
     const app = await start(t);
     const admin = await app.addPlayer('Admin', { admin: true });
     const { code, link } = (await app.get('/api/admin/invite', { as: admin })).json;
     assert.equal(link, `http://localhost/?invite=${code}`);
-    assert.equal(await join(app, '900'), '/?error=invite_needed');
+    const person = async id => ({ ...(await app.db.get('SELECT * FROM players WHERE auth_id = ?', [`google_${id}`])) });
+    const me = async id => (await app.get('/api/me', { as: { auth_id: `google_${id}` } })).json;
     assert.equal(await join(app, '900', 'WRONG234'), '/?error=invite_wrong');
-    assert.equal((await app.db.get("SELECT COUNT(*) AS n FROM players WHERE auth_id = 'google_900'")).n, 0);
-    assert.equal(await join(app, '900', code.toLowerCase()), '/');
-    assert.equal(await join(app, '900'), '/', 'known players sign in without it');
+    assert.equal((await person('900')).id, undefined, 'a wrong code creates nobody');
+    assert.equal(await join(app, '900'), '/');
+    assert.deepEqual([(await me('900')).member, (await me('900')).playing, (await me('900')).prizeText], [false, false, null]);
+    assert.equal(await join(app, '900', code.toLowerCase()), '/', 'the link admits somebody who only watched');
+    assert.equal((await me('900')).member, true);
+    assert.equal(await join(app, '900'), '/');
+    assert.equal((await me('900')).member, true, 'and it stays');
 
     const renewed = (await app.post('/api/admin/invite', {}, { as: admin })).json.code;
     assert.notEqual(renewed, code);
@@ -69,7 +74,9 @@ test('only real push services are accepted, and a device follows who signed in l
 test('phones are reminded one day and one hour before the lock, only without submitted picks, and without Discord', async t => {
     const app = await start(t);
     const [ann, bob] = [await app.addPlayer('Ann'), await app.addPlayer('Bob')];
-    await enable(app, ann, 'ann'); await enable(app, ann, 'ann-laptop'); await enable(app, bob, 'bob');
+    const watching = await app.addPlayer('Member who only follows');
+    await enable(app, ann, 'ann'); await enable(app, ann, 'ann-laptop'); await enable(app, bob, 'bob'); await enable(app, watching, 'nobody');
+    for (const player of [ann, bob]) await app.services.league.play(player.id);
     const check = createPhoneReminders(app.services);
     const lock = (await app.get('/api/next-race')).json.lockTime;
     const at = hours => { app.world.now = Date.parse(lock) - hours * HOUR; };
@@ -213,10 +220,10 @@ test('a removed player loses the account at once, keeps the name in closed seaso
 
     // The same person comes back with the invitation. The same name must not lead to the old record.
     app.world.google = { id: ann.auth_id.replace('google_', ''), name: 'Ann', email: 'ann@example.test' };
-    assert.equal(await joinAs(app, null), '/?error=invite_needed');
-    assert.equal(await joinAs(app, await app.services.invites.current()), '/');
-    const back = await app.db.get('SELECT id FROM players WHERE auth_id = ?', [ann.auth_id]);
+    assert.equal(await joinAs(app, null), '/');
+    const back = await app.db.get('SELECT id, member FROM players WHERE auth_id = ?', [ann.auth_id]);
     assert.notEqual(back.id, ann.id);
+    assert.equal(back.member, 0, 'without the invitation only to watch');
 });
 
 async function joinAs(app, invite) {
@@ -225,3 +232,74 @@ async function joinAs(app, invite) {
     const back = await app.get(`/auth/google/callback?code=x&state=${new URL(begin.headers.get('location')).searchParams.get('state')}`, { cookie });
     return back.headers.get('location');
 }
+
+test('a watcher sees the racing but nothing of the league, and can join with the code inside the app', async t => {
+    const app = await start(t);
+    const [zoe, ann] = [await app.addPlayer('Zoe', { member: false }), await app.addPlayer('Ann')];
+    app.beforeLock(1);
+    await app.post('/predict', PICKS, { as: ann });
+    for (const path of ['/api/me', '/api/live/board', '/api/calendar', '/api/next-race', '/api/config']) assert.equal((await app.get(path, { as: zoe })).status, 200, path);
+    const closed = [['GET', '/api/season-leaderboard'], ['GET', `/api/players/${ann.id}/scores`], ['GET', '/api/seasons'], ['GET', '/api/predictions'], ['GET', '/api/my-prediction'], ['GET', '/api/draft-picks'],
+        ['GET', '/api/season-picks'], ['GET', '/api/push/key'], ['POST', '/predict'], ['POST', '/api/my-prediction'], ['POST', '/api/draft-picks'], ['POST', '/api/season-picks'], ['POST', '/api/play'], ['POST', '/api/push/subscribe']];
+    for (const [method, path] of closed) {
+        const { status, json, text } = await app.call(method, path, { as: zoe, body: method === 'POST' ? PICKS : undefined });
+        assert.deepEqual([path, status, json.code], [path, 403, 'MEMBERS_ONLY']);
+        assert.ok(!text.includes('Ann'));
+    }
+    assert.ok(!(await app.get('/api/config', { anonymous: true })).text.includes('\u20b9'), 'the prize is not public');
+    assert.equal((await app.post('/api/join', { code: 'NOPE2345' }, { as: zoe })).json.code, 'INVITE_WRONG');
+    assert.equal((await app.post('/api/join', { code: await app.services.invites.current() }, { as: zoe })).status, 200);
+    assert.equal((await app.get('/api/season-leaderboard', { as: zoe })).status, 200);
+});
+
+test('nobody plays, or owes anything, without confirming it', async t => {
+    const app = await start(t);
+    const ann = await app.addPlayer('Ann');
+    app.beforeLock(1);
+    for (const [path, body] of [['/predict', PICKS], ['/api/season-picks', { season_driver: 'Lando Norris', season_constructor: 'McLaren' }]]) {
+        assert.equal((await app.post(path, body, { as: ann, strict: true })).json.code, 'NOT_PLAYING', path);
+    }
+    assert.deepEqual((await app.get('/api/season-leaderboard', { as: ann })).json, []);
+    await app.post('/api/play', {}, { as: ann }); await app.post('/api/play', {}, { as: ann });
+    assert.equal((await app.get('/api/me', { as: ann })).json.playing, true);
+    assert.equal((await app.post('/predict', PICKS, { as: ann, strict: true })).status, 200);
+    assert.deepEqual((await app.get('/api/season-leaderboard', { as: ann })).json.map(row => [row.name, row.total_score]), [['Ann', 0]]);
+});
+
+test('there is room for 100 watchers, and always for invited people', async t => {
+    const app = await start(t);
+    const admin = await app.addPlayer('Admin', { admin: true });
+    await app.db.batch(Array.from({ length: 99 }, (_, i) => ({ sql: "INSERT INTO players (name, auth_id, member, created_at) VALUES (?, ?, 0, 'x')", args: [`W${i}`, `google_w${i}`] })));
+    assert.equal(await join(app, '900'), '/');
+    assert.equal(await join(app, '901'), '/?error=watchers_full');
+    assert.equal(await join(app, '900'), '/', 'who is in stays in');
+    const { code, watchers, watcherLimit } = (await app.get('/api/admin/invite', { as: admin })).json;
+    assert.deepEqual([watchers, watcherLimit], [100, 100]);
+    assert.equal(await join(app, '901', code), '/');
+    const [first] = (await app.get('/api/admin/users', { as: admin })).json.filter(row => !row.member);
+    await app.post('/api/admin/remove-player', { playerId: first.id }, { as: admin });
+    assert.equal(await join(app, '902'), '/', 'removing a watcher makes room');
+});
+
+test('who confirms after the lock is not penalized for that race, stands last, and cannot win without racing', async t => {
+    const app = await start(t);
+    const admin = await app.addPlayer('Admin', { admin: true });
+    const [ann, late, early] = [await app.addPlayer('Ann'), await app.addPlayer('Late'), await app.addPlayer('Early')];
+    app.beforeLock(1);
+    await app.post('/predict', { ...PICKS, p1: PICKS.p22, p22: PICKS.p1 }, { as: ann });
+    await app.post('/api/play', {}, { as: early });
+    const lock = Date.parse((await app.get('/api/next-race')).json.lockTime);
+    app.world.now = lock + 1000; // before the race itself
+    await app.post('/api/play', {}, { as: late });
+    app.finish(1);
+    await app.post('/api/finalize', { round: 1 }, { as: admin });
+    const rows = (await app.get('/api/season-leaderboard')).json.map(row => [row.name, row.races]);
+    assert.deepEqual(rows, [['Ann', 1], ['Early', 1], ['Late', 0]]);
+    assert.ok(await app.total(ann) < 0);
+    assert.equal((await app.db.get('SELECT COUNT(*) AS n FROM score_entries WHERE player_id = ?', [late.id])).n, 0);
+
+    for (let round = 2; round <= 5; round += 1) { app.finish(round); await app.post('/api/admin/dismiss-race', { round }, { as: admin }); }
+    const closed = await app.post('/api/admin/season-close', { season: 2026, driverChampion: 'Lando Norris', constructorChampion: 'McLaren' }, { as: admin });
+    assert.deepEqual([closed.json.success, closed.json.winner], [true, 'Ann']);
+    assert.equal((await app.get('/api/seasons')).json[0].winner, 'Ann');
+});

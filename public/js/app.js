@@ -18,12 +18,16 @@ import rules from './screens/rules.js';
 import history from './screens/history.js';
 import more from './screens/more.js';
 import admin from './screens/admin.js';
+import join, { joinWith } from './screens/join.js';
+import { toast } from './toast.js';
 
-const screens = { home, predict, picks, live, standings, calendar, grid, rules, history, more, admin };
+const screens = { home, predict, picks, live, standings, calendar, grid, rules, history, more, admin, join };
+const LEAGUE_ONLY = ['predict', 'picks', 'history'];
 const TABS = [['home', 'Home'], ['predict', 'Predict'], ['live', 'Live'], ['standings', 'Standings'], ['more', 'More']];
 const TOP = [['home', 'Home'], ['predict', 'Predict'], ['picks', 'Picks'], ['live', 'Live'], ['standings', 'Standings'], ['calendar', 'Calendar'], ['more', 'More']];
-const PARENT = { grid: 'more', rules: 'more', history: 'more', admin: 'more' };
-const MOBILE_PARENT = { ...PARENT, picks: 'predict', calendar: 'more' };
+const WATCH_TABS = [['home', 'Home'], ['live', 'Live'], ['standings', 'Standings'], ['calendar', 'Calendar'], ['more', 'More']];
+const PARENT = { join: 'more', grid: 'more', rules: 'more', history: 'more', admin: 'more' };
+const mobileParent = id => (id === 'picks' ? 'predict' : id === 'calendar' && state.me.member ? 'more' : PARENT[id] || id);
 
 const main = document.getElementById('main');
 let leave = null;
@@ -35,15 +39,15 @@ if (location.search) window.history.replaceState(null, '', location.pathname + l
 
 function drawNav() {
   const link = ([id, label], withIcon) => h('a', { href: `#/${id}`, data: { nav: id } }, withIcon && icon(id), h('span', {}, label));
-  fill(document.getElementById('topnav'), TOP.map(item => link(item, false)));
-  fill(document.getElementById('tabbar'), TABS.map(item => link(item, true)));
+  fill(document.getElementById('topnav'), (state.me.member ? TOP : WATCH_TABS).map(item => link(item, false)));
+  fill(document.getElementById('tabbar'), (state.me.member ? TABS : WATCH_TABS).map(item => link(item, true)));
 }
 
 function markNav(id) {
   const mark = (host, current) => host.querySelectorAll('a').forEach(a =>
     a.dataset.nav === current ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   mark(document.getElementById('topnav'), PARENT[id] || id);
-  mark(document.getElementById('tabbar'), MOBILE_PARENT[id] || id);
+  mark(document.getElementById('tabbar'), mobileParent(id));
 }
 
 function show(signedIn) {
@@ -56,7 +60,7 @@ function route({ keepPosition = false } = {}) {
   forgetStale();
   const position = window.scrollY;
   const [id, ...params] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-  const name = screens[id] && (id !== 'admin' || state.me.isAdmin) ? id : 'home';
+  const name = !screens[id] || (id === 'admin' && !state.me.isAdmin) ? 'home' : LEAGUE_ONLY.includes(id) && !state.me.member ? 'join' : id;
   const screen = screens[name];
   leave?.abort();
   leave = new AbortController();
@@ -80,6 +84,7 @@ function signedOut() {
   loginError = null;
 }
 
+events.addEventListener('membership', drawNav);
 events.addEventListener('signed-out', () => { if (state.me) signedOut(); });
 events.addEventListener('connection', ({ detail }) => {
   const banner = document.getElementById('offline-banner');
@@ -125,10 +130,19 @@ async function start() {
     return;
   }
   document.getElementById('account').textContent = state.me.name;
+  await useInvitation();
   drawNav();
   show(true);
   route();
   syncPush().catch(() => {});
+}
+
+/** Somebody who only watched and then opened the invitation link. */
+async function useInvitation() {
+  let code = null;
+  try { code = sessionStorage.getItem('invite'); sessionStorage.removeItem('invite'); } catch { /* storage is off */ }
+  if (!code || state.me.member) return;
+  try { await joinWith(code); } catch (error) { toast(error.message, { kind: 'error' }); }
 }
 
 // A tapped notification opens its screen in the app that is already open.

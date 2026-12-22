@@ -14,7 +14,7 @@ const SHELL = [
   '/js/screens/home.js', '/js/screens/predict.js', '/js/screens/picks.js',
   '/js/screens/live.js', '/js/screens/standings.js', '/js/screens/calendar.js',
   '/js/screens/grid.js', '/js/screens/rules.js', '/js/screens/history.js',
-  '/js/screens/more.js', '/js/screens/admin.js', '/js/screens/auth.js'
+  '/js/screens/more.js', '/js/screens/join.js', '/js/screens/admin.js', '/js/screens/auth.js'
 ];
 
 self.addEventListener('install', event => {
