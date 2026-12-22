@@ -1,0 +1,96 @@
+// One place for requests, errors and last-known data.
+const STORE = 'league:last:';
+const TIMEOUT_MS = 20000;
+
+export class ApiError extends Error {
+  constructor(message, { status = 0, code = null } = {}) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+  get offline() { return this.status === 0; }
+}
+
+export const events = new EventTarget();
+let connection = { ok: true, since: null };
+
+function setConnection(ok, since = null) {
+  if (ok === connection.ok && since === connection.since) return;
+  connection = { ok, since };
+  events.dispatchEvent(new CustomEvent('connection', { detail: connection }));
+}
+
+async function request(path, { method = 'GET', body, signal, keepalive } = {}) {
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetch(path, {
+      method, keepalive,
+      credentials: 'same-origin',
+      headers: body === undefined ? { Accept: 'application/json' }
+        : { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new ApiError('You appear to be offline, or the server cannot be reached.', { code: 'NETWORK' });
+  }
+
+  const isJson = (response.headers.get('content-type') || '').includes('application/json');
+  const payload = isJson ? await response.json().catch(() => null) : null;
+  if (response.ok && isJson) return payload;
+  if (response.status === 401) events.dispatchEvent(new Event('signed-out'));
+  throw new ApiError(
+    payload?.message || payload?.error || 'The server had a problem. Please try again.',
+    { status: response.status || 500, code: payload?.code || null }
+  );
+}
+
+export const post = (path, body = {}, options = {}) => request(path, { ...options, method: 'POST', body });
+
+/** Plain GET. Use for data that is only useful when fresh. */
+export async function get(path, options = {}) {
+  const data = await request(path, options);
+  setConnection(true);
+  return data;
+}
+
+/** GET that remembers its last answer and falls back to it when the server is unreachable. */
+export async function getSaved(path, options = {}) {
+  try {
+    const data = await get(path, options);
+    try { localStorage.setItem(STORE + path, JSON.stringify({ at: Date.now(), data })); } catch { /* storage full */ }
+    return data;
+  } catch (error) {
+    if (!(error instanceof ApiError) || (error.status > 0 && error.status < 500)) throw error;
+    const saved = readSaved(path);
+    if (!saved) throw error;
+    setConnection(false, saved.at);
+    return saved.data;
+  }
+}
+
+export function readSaved(path) {
+  try { return JSON.parse(localStorage.getItem(STORE + path)); } catch { return null; }
+}
+
+/** Clears saved answers. Unsent drafts are kept unless the player signs out on purpose. */
+export function forgetSaved({ drafts = false } = {}) {
+  Object.keys(localStorage).filter(key => key.startsWith(drafts ? 'league:' : STORE)).forEach(key => localStorage.removeItem(key));
+}
+
+export async function download(path, fallbackName) {
+  const response = await fetch(path, { credentials: 'same-origin' });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    throw new ApiError(payload?.message || payload?.error || 'Download failed.', { status: response.status });
+  }
+  const name = /filename="?([^";]+)"?/i.exec(response.headers.get('Content-Disposition') || '')?.[1] || fallbackName;
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

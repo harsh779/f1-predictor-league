@@ -1,0 +1,108 @@
+import { h, fill, icon } from './dom.js';
+import { events, getSaved, ApiError, forgetSaved } from './api.js';
+import { state } from './state.js';
+import { dateTime } from './format.js';
+import { closeAllDialogs } from './dialog.js';
+import { errorState } from './ui.js';
+import { registerWorker } from './pwa.js';
+import { renderAuth } from './screens/auth.js';
+import home from './screens/home.js';
+import predict from './screens/predict.js';
+import picks from './screens/picks.js';
+import live from './screens/live.js';
+import standings from './screens/standings.js';
+import calendar from './screens/calendar.js';
+import grid from './screens/grid.js';
+import rules from './screens/rules.js';
+import history from './screens/history.js';
+import more from './screens/more.js';
+import admin from './screens/admin.js';
+
+const screens = { home, predict, picks, live, standings, calendar, grid, rules, history, more, admin };
+const TABS = [['home', 'Home'], ['predict', 'Predict'], ['live', 'Live'], ['standings', 'Standings'], ['more', 'More']];
+const TOP = [['home', 'Home'], ['predict', 'Predict'], ['picks', 'Picks'], ['live', 'Live'], ['standings', 'Standings'], ['calendar', 'Calendar'], ['more', 'More']];
+const PARENT = { grid: 'more', rules: 'more', history: 'more', admin: 'more' };
+const MOBILE_PARENT = { ...PARENT, picks: 'predict', calendar: 'more' };
+
+const main = document.getElementById('main');
+let leave = null;
+let loginError = new URLSearchParams(location.search).get('error');
+if (location.search) window.history.replaceState(null, '', location.pathname + location.hash);
+
+function drawNav() {
+  const link = ([id, label], withIcon) => h('a', { href: `#/${id}`, data: { nav: id } }, withIcon && icon(id), h('span', {}, label));
+  fill(document.getElementById('topnav'), TOP.map(item => link(item, false)));
+  fill(document.getElementById('tabbar'), TABS.map(item => link(item, true)));
+}
+
+function markNav(id) {
+  const mark = (host, current) => host.querySelectorAll('a').forEach(a =>
+    a.dataset.nav === current ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  mark(document.getElementById('topnav'), PARENT[id] || id);
+  mark(document.getElementById('tabbar'), MOBILE_PARENT[id] || id);
+}
+
+function show(signedIn) {
+  document.getElementById('topbar').hidden = !signedIn;
+  document.getElementById('tabbar').hidden = !signedIn;
+}
+
+function route() {
+  if (!state.me) return;
+  const [id, ...params] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  const name = screens[id] && (id !== 'admin' || state.me.isAdmin) ? id : 'home';
+  const screen = screens[name];
+  leave?.abort();
+  leave = new AbortController();
+  closeAllDialogs();
+  const root = h('div', { class: ['screen', `screen-${name}`] });
+  fill(main, root);
+  markNav(name);
+  document.title = `${screen.title} | F1 ${state.config.season} Strategy League`;
+  window.scrollTo(0, 0);
+  screen.render(root, { signal: leave.signal, params: params.map(decodeURIComponent) });
+}
+
+function signedOut() {
+  leave?.abort();
+  closeAllDialogs();
+  forgetSaved();
+  state.me = null;
+  show(false);
+  renderAuth(main, loginError);
+  loginError = null;
+}
+
+events.addEventListener('signed-out', () => { if (state.me) signedOut(); });
+events.addEventListener('connection', ({ detail }) => {
+  const banner = document.getElementById('offline-banner');
+  banner.hidden = detail.ok;
+  banner.textContent = detail.ok ? '' : `Offline. Showing data saved ${dateTime(detail.since)}.`;
+});
+window.addEventListener('online', () => route());
+window.addEventListener('hashchange', () => { route(); main.focus({ preventScroll: true }); });
+
+async function start() {
+  try {
+    state.config = await getSaved('/api/config');
+  } catch (error) {
+    fill(main, errorState(error, start));
+    return;
+  }
+  document.getElementById('brand-name').textContent = `${state.config.season} League`;
+  registerWorker(state.config.version);
+  try {
+    state.me = await getSaved('/api/me');
+  } catch (error) {
+    // Only a real "not signed in" answer shows the login screen.
+    if (error instanceof ApiError && error.status === 401) signedOut();
+    else fill(main, errorState(error, start));
+    return;
+  }
+  document.getElementById('account').textContent = state.me.name;
+  drawNav();
+  show(true);
+  route();
+}
+
+start();

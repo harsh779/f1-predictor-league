@@ -1,0 +1,110 @@
+'use strict';
+// Serves public/ with the production content security policy and fixture answers
+// for the API contract. Test controls: POST /__test {set:{...}} changes the scenario.
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const PUBLIC = path.join(__dirname, '..', '..', 'public');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self' https://accounts.google.com";
+const HOSTILE = `Pat O'Neil" onmouseover='window.pwned=1' <img src=x onerror=window.pwned=1>`;
+const iso = h => new Date(Date.now() + h * 3600e3).toISOString();
+
+const teams = [
+  ['Red Bull Racing', '#4781D7', 'Max Verstappen', 3, 'Isack Hadjar', 6], ['McLaren', '#F47600', 'Lando Norris', 1, 'Oscar Piastri', 81],
+  ['Ferrari', '#ED1131', 'Charles Leclerc', 16, 'Lewis Hamilton', 44], ['Mercedes', '#00D7B6', 'George Russell', 63, 'Kimi Antonelli', 12],
+  ['Aston Martin', '#229971', 'Fernando Alonso', 14, 'Lance Stroll', 18], ['Williams', '#1868DB', 'Carlos Sainz', 55, 'Alexander Albon', 23],
+  ['Alpine', '#00A1E8', 'Pierre Gasly', 10, 'Franco Colapinto', 43], ['Racing Bulls', '#6C98FF', 'Liam Lawson', 30, 'Arvid Lindblad', 41],
+  ['Haas', '#9C9FA2', 'Esteban Ocon', 31, 'Oliver Bearman', 87], ['Audi', '#F50537', 'Nico Hulkenberg', 27, 'Gabriel Bortoleto', 5],
+  ['Cadillac', '#909090', 'Sergio Perez', 11, 'Valtteri Bottas', 77]
+].map(([name, color, a, an, b, bn]) => ({ name, color, drivers: [{ name: a, num: an }, { name: b, num: bn }] }));
+const drivers = teams.flatMap(t => t.drivers.map(d => ({ ...d, team: t.name, color: t.color })));
+const races = [['Australian', 'au', 'Albert Park Circuit'], ['Chinese', 'cn', 'Shanghai International Circuit'], ['Japanese', 'jp', 'Suzuka Circuit'], ['Miami', 'us', 'Miami International Autodrome'], ['Canadian', 'ca', 'Circuit Gilles-Villeneuve'], ['Monaco', 'mc', 'Circuit de Monaco'], ['Barcelona', 'es', 'Circuit de Barcelona-Catalunya'], ['Austrian', 'at', 'Red Bull Ring'], ['British', 'gb', 'Silverstone Circuit'], ['São Paulo', 'br', 'Interlagos'], ['Las Vegas', 'us', 'Las Vegas Strip Circuit'], ['Abu Dhabi', 'ae', 'Yas Marina Circuit']];
+const CURRENT = 4;
+const race = (i, lockIn) => {
+  const start = lockIn + (i - CURRENT + 1) * 168; const hasSprint = [2, 4].includes(i + 1);
+  return { season: 2027, round: i + 1, slug: races[i][0].toLowerCase(), name: `${races[i][0]} Grand Prix`, countryCode: races[i][1], country: races[i][0], circuit: races[i][2], hasSprint, totalRounds: races.length,
+    sessions: hasSprint ? { fp1: iso(start - 4), sprintQuali: iso(start), sprint: iso(start + 20), quali: iso(start + 24), race: iso(start + 48) } : { fp1: iso(start - 28), fp2: iso(start - 24), fp3: iso(start - 4), quali: iso(start), race: iso(start + 24) },
+    trackDetails: { length: '5.412 km', laps: 57, corners: 19, firstGP: 2022, record: '1:29.708' } };
+};
+const pickSet = n => { const d = i => drivers[(i * 7 + n * 3) % 22].name; const t = i => teams[(i * 3 + n) % 11].name; return { p1: d(0), p2: d(1), p3: d(2), p10: d(3), p11: d(4), p21: d(5), p22: d(6), c1: t(0), c2: t(1), c5: t(2), c6: t(3), c11: t(4), w_race_loser: d(1), w_sprint_gainer: d(8), w_sprint_loser: d(1) }; };
+const names = ['Asha Rao', 'Ben Carter', 'Chen Li', 'Dev Player', HOSTILE, 'Elena Rossi', 'Farid Nasser', 'Grace Kim', 'Hugo Martin', 'Ines Costa'];
+const totals = [-12, -18, -18, -31, -40, -44, -52, -61, -70, -95];
+const board = names.map((name, i) => ({ player_id: i + 1, name, total_score: totals[i], is_vip: i === 0 ? 1 : 0, season_driver: drivers[i].name, season_constructor: teams[i % 11].name }));
+const result = () => ({ meta: { meeting: 'Japanese Grand Prix', session_name: 'Race', session_type: 'Race', archive_path: 'x/' }, drivers: Object.fromEntries(drivers.map(d => [d.num, { name: d.name.replace(/\S+$/, s => s.toUpperCase()), team: d.team, team_color: d.color }])),
+  results: drivers.map((d, i) => ({ position: i + 1, driver_number: String(d.num), gap_to_leader: i ? `+${(i * 3.217).toFixed(3)}` : null, best_lap_time: `1:3${i % 10}.${100 + i}`, laps_completed: i > 19 ? 31 : 53, retired: i > 19, stints: [{ compound: 'MEDIUM' }, { compound: 'HARD' }] })) });
+
+function createMock() {
+  const s = { scenario: 'open', isAdmin: true, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [] };
+  const lockIn = () => (s.scenario === 'open' ? 30 : -2);
+  const nextRace = () => {
+    const status = { open: 'open', locked: 'locked', live: 'locked', complete: 'season_complete' }[s.scenario];
+    const r = race(s.scenario === 'complete' ? 11 : CURRENT - 1, s.scenario === 'complete' ? -1600 : lockIn());
+    return { ...r, status, isLocked: status !== 'open', lockTime: r.sessions.sprintQuali || r.sessions.quali,
+      nextSession: status === 'season_complete' ? null : status === 'open' ? { key: 'fp1', label: 'Practice 1', time: r.sessions.fp1 } : { key: 'sprint', label: 'Sprint', time: r.sessions.sprint } };
+  };
+  const weather = () => (s.forecast ? { source: 'forecast', airTemp: 22.4, trackTemp: null, humidity: 64, windKmh: 11, raining: false, observedAt: iso(0) }
+    : { source: 'live', airTemp: 27.2, trackTemp: 41, humidity: 60, windKmh: 12, raining: false, observedAt: iso(-.05) });
+  const liveBoard = () => s.scenario !== 'live' ? { live: false, stale: true, status: null, timing: { drivers: [] }, raceControl: [], pits: null, teamRadio: null, weather: null, nextSession: nextRace().nextSession, fetchedAt: iso(0) } : {
+    live: true, stale: false, fetchedAt: iso(0), nextSession: null, weather: weather(),
+    status: { session: { Name: 'Race', Type: 'Race', Meeting: { Name: 'Miami Grand Prix' } }, lap_count: { CurrentLap: 23, TotalLaps: 57 }, track_status: { Status: '1', Message: 'AllClear' } },
+    timing: { drivers: drivers.map((d, i) => ({ driver_number: String(d.num), name: d.name, acronym: d.name.split(' ').pop().slice(0, 3).toUpperCase(), team: d.team, team_colour: d.color.slice(1), position: String(i + 1), gap_to_leader: i ? `+${(i * 1.4).toFixed(3)}` : null, interval: i ? '+1.400' : null, tyre_compound: i % 3 ? 'HARD' : 'MEDIUM', tyre_laps: 12, last_lap_time: '1:31.204', last_lap_overall_best: i === 2, last_lap_personal_best: i === 4, best_lap_time: '1:30.9', laps_completed: 23, retired: i === 21, in_pit: i === 9, sectors: [{ value: '29.1', overall_best: i === 2 }, { value: '33.0', personal_best: i === 5 }, { value: '28.7' }] })) },
+    raceControl: [{ Utc: '2027-05-02T20:31:04', Lap: 21, Message: 'TRACK LIMITS: CAR 4 WARNING' }, { Utc: '2027-05-02T20:10:00', Lap: 9, Message: 'GREEN FLAG' }],
+    pits: { drivers: [{ driver_number: '16', acronym: 'LEC', total_stops: 1, pit_stops: [{ stop_number: 1, lap: 18, compound: 'HARD' }] }] },
+    teamRadio: { messages: [{ driver_number: '16', acronym: 'LEC', name: 'Charles Leclerc', timestamp: iso(-.1), audio_url: '/api/live/radio-audio?path=x.mp3' }] } };
+  const adminStatus = ['completed', 'needs_review', 'failed', 'locked'];
+  const get = {
+    '/api/config': () => ({ version: s.version, season: 2027, seasonStatus: s.scenario === 'complete' ? 'complete' : 'active', teams, devLogin: true, rules: { exact: 2, missPerPosition: -1, wildcard: 5, driverChampion: 50, constructorChampion: 25, missedRoundPenalty: -5, newJoinerPenalty: -5, lockMinutes: 1, uniqueWildcards: false, prizeText: null } }),
+    '/api/me': () => ({ id: 4, name: 'Dev Player', isAdmin: s.isAdmin }), '/api/next-race': nextRace, '/api/calendar': () => races.map((_, i) => race(i, lockIn())),
+    '/api/my-prediction': () => s.predictions, '/api/draft-picks': () => s.draft, '/api/season-picks': () => ({ ...s.seasonPicks, seasonLockTime: iso(s.scenario === 'open' ? 30 : -400), seasonLocked: s.scenario !== 'open' }),
+    '/api/predictions': () => s.scenario === 'open' ? [403, { error: 'hidden', message: 'Picks are hidden until the lock.', code: 'PICKS_HIDDEN' }] : s.scenario === 'complete' ? [] : names.map((user_name, i) => ({ player_id: i + 1, user_name, round: 4, race_name: 'Miami Grand Prix', submitted_at: iso(-4), ...pickSet(i) })),
+    '/api/season-leaderboard': () => board,
+    '/api/seasons': () => [{ season: 2027, status: s.closed ? 'closed' : 'open', players: 10, winner: s.closed ? 'Asha Rao' : null }, { season: 2026, status: 'closed', players: 6, winner: 'Asha Rao', driver_champion: 'Kimi Antonelli', constructor_champion: 'Mercedes' }],
+    '/api/standings/drivers': () => ({ source: 'live', standings: drivers.map((d, i) => ({ position: i + 1, name: d.name, team: d.team, points: 200 - i * 9, wins: i < 3 ? 3 - i : 0, podiums: i < 6 ? 6 - i : 0 })) }),
+    '/api/standings/constructors': () => ({ source: 'live', standings: teams.map((t, i) => ({ position: i + 1, team: t.name, points: 380 - i * 31, wins: i < 2 ? 2 : 0 })) }),
+    '/api/live/board': liveBoard, '/api/live/weather': weather,
+    '/api/live/results': () => [['2027_R04_Sprint.json', 'Sprint', 'Miami Grand Prix', 4, '2027-05-01'], ['2027_R03_Race.json', 'Race', 'Japanese Grand Prix', 3, '2027-03-28'], ['2027_R03_Qualifying.json', 'Qualifying', 'Japanese Grand Prix', 3, '2027-03-27'], ['2027_R02_Race.json', 'Race', 'Chinese Grand Prix', 2, '2027-03-14']].map(([filename, session_name, meeting, round, date]) => ({ filename, session_name, session_type: session_name, meeting, round, date, circuit: races[round - 1][2] })),
+    '/api/paddock-news': () => ({ items: [{ title: 'Teams confirm plans for the next round <b>"live"</b>', link: 'https://example.com/1', pubDate: iso(-5) }, { title: 'Bad link', link: 'javascript:alert(1)' }] }),
+    '/api/admin/users': () => board.map(b => ({ id: b.player_id, name: b.name, total_score: b.total_score, is_vip: b.is_vip, linked: b.player_id !== 3 })),
+    '/api/admin/link-requests': () => [{ id: 1, google_name: 'Chen Li', google_email: 'chen@example.test', player_id: 3, player_name: 'Chen Li', requested_at: iso(-3) }],
+    '/api/admin/races': () => races.map((r, i) => ({ round: i + 1, slug: r[0].toLowerCase(), name: `${r[0]} Grand Prix`, status: adminStatus[i] || 'open', detail: i === 1 ? 'No picks were submitted.' : i === 2 ? 'The race classification is incomplete.' : null, picks: i === 1 ? 0 : i < 4 ? 9 : 0 }))
+  };
+  const post = {
+    '/predict': data => { s.predictions = { ...data, submitted_at: iso(0) }; s.draft = null; }, '/api/draft-picks': data => { s.draft = { ...data, saved_at: iso(0) }; return { success: true, saved_at: s.draft.saved_at }; },
+    '/api/season-picks': data => { s.seasonPicks = data; }, '/auth/logout': () => { s.signedIn = false; },
+    '/api/finalize': data => ({ success: true, message: 'Scored.', results: [{ round: data.round || 3, name: 'Japanese Grand Prix', status: 'completed', message: 'Scored.' }] }),
+    '/api/rescore': () => ({ success: true, message: 'Round 1 scored again.', changes: [{ player_id: 1, name: 'Asha Rao', before: -6, after: -4 }] })
+  };
+  const json = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://x'); const p = decodeURIComponent(url.pathname);
+    let body = ''; for await (const c of req) body += c;
+    const data = body ? JSON.parse(body) : {};
+    if (p === '/__test') { Object.assign(s, data.set || {}); return json(res, 200, s); }
+    if (p.startsWith('/api/') || p === '/predict' || p.startsWith('/auth/')) {
+      if (s.fail && p.startsWith(s.fail)) return json(res, 500, { error: 'server_error', message: 'The server had a problem. Please try again.', code: 'SERVER' });
+      if (!s.signedIn && !['/api/config', '/api/next-race'].includes(p)) return json(res, 401, { error: 'unauthorized', message: 'Please sign in.', code: 'AUTH_REQUIRED' });
+      if (req.method === 'POST') { s.posts.push({ path: p, data }); return json(res, 200, post[p]?.(data) || { success: true }); }
+      if (p.startsWith('/api/live/telemetry/stream/')) {
+        s.streams += 1; res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        const t = setInterval(() => res.write(`data: ${JSON.stringify({ telemetry: { speed: 287, gear: 7, rpm: 11240, throttle: 92, brake: 0 } })}\n\n`), 100);
+        res.on('close', () => { s.streams -= 1; clearInterval(t); }); return;
+      }
+      if (p.startsWith('/api/live/telemetry/archive/')) return json(res, 200, { session: { meeting: 'Japanese Grand Prix', session_name: 'Race' }, fastest_lap: { time: '1:30.965' }, samples: Array.from({ length: 1500 }, (_, i) => ({ d: i * 4, v: 190 + 120 * Math.sin(i / 60), rpm: 9500 + 2000 * Math.sin(i / 25), thr: Math.sin(i / 60) > 0 ? 100 : 0, brk: Math.sin(i / 60) < -.7 ? 1 : 0 })) });
+      if (p.startsWith('/api/live/results/')) return json(res, 200, p.includes('Sprint') ? { meta: {}, results: [] } : result());
+      if (/^\/api\/players\/\d+\/scores$/.test(p)) return json(res, 200, [{ kind: 'prediction', round: 1, race_name: 'Australian Grand Prix', score: -6 }, { kind: 'no_submission', round: 2, race_name: 'Chinese Grand Prix', score: -15 }, { kind: 'prediction', round: 3, race_name: 'Japanese Grand Prix', score: 4 }, { kind: 'adjustment', round: null, race_name: null, score: 5, note: 'Late email picks' }]);
+      if (p.startsWith('/api/driver-stats/')) { const name = p.split('/').pop(); const d = drivers.find(x => x.name === name); return json(res, 200, { name, number: d?.num, team: d?.team, teamColour: d?.color, nationality: 'British', dateOfBirth: '1998-02-15', championships: 0, wins: 6, podiums: 26, poles: 8, totalRaces: 154, debut: 2019, asOf: '2026-03' }); }
+      const out = get[p]?.();
+      if (out === undefined) return json(res, 404, { error: 'not_found', message: 'Not found', code: 'NOT_FOUND' });
+      return Array.isArray(out) && typeof out[0] === 'number' ? json(res, ...out) : json(res, 200, out);
+    }
+    const file = path.join(PUBLIC, p === '/' ? 'index.html' : p);
+    const found = file.startsWith(PUBLIC) && fs.existsSync(file) && fs.statSync(file).isFile() ? file : path.join(PUBLIC, 'index.html');
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(found)] || 'application/octet-stream', 'Content-Security-Policy': CSP, 'Cache-Control': 'no-store' });
+    fs.createReadStream(found).pipe(res);
+  });
+  return { server, state: s };
+}
+module.exports = { createMock };
+if (require.main === module) createMock().server.listen(Number(process.env.PORT || 4500), () => console.log('mock ready'));

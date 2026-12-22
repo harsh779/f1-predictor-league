@@ -1,0 +1,131 @@
+import { h, fill } from '../dom.js';
+import { get, getSaved } from '../api.js';
+import { safeColor } from '../state.js';
+import { dateTime, plural, shortRace, time } from '../format.js';
+import { card, emptyState, errorState, load, pageHead, shared, skeleton, teamBar, tyre } from '../ui.js';
+import { classification, fetchResult, openResult, sessionName, weekends } from '../results.js';
+import { openLiveDriver, radioItem } from '../telemetry.js';
+
+const LIVE_MS = 5000;
+const IDLE_MS = 60000;
+const list = value => (Array.isArray(value) ? value : []).filter(Boolean);
+
+export default {
+  title: 'Live',
+  render(root, { signal }) {
+    const top = h('div', {}, skeleton(8));
+    const past = h('div');
+    const results = shared(() => getSaved('/api/live/results', { signal }));
+    root.append(top, card('Session results', past));
+    load(past, signal, results, pastSessions);
+
+    let timer; let mode = null; let feeds = null;
+    const tick = async () => {
+      clearTimeout(timer);
+      if (signal.aborted || document.hidden) return;
+      let wait = IDLE_MS;
+      try {
+        const board = await get('/api/live/board', { signal });
+        const isLive = board.live && list(board.timing?.drivers).length > 0;
+        if (isLive) {
+          wait = LIVE_MS;
+          if (mode !== 'live') { feeds = liveLayout(); fill(top, feeds.el); }
+          feeds.update(board);
+        } else if (mode !== 'idle') fill(top, await idleView(board, results, signal));
+        mode = isLive ? 'live' : 'idle';
+      } catch (error) {
+        if (signal.aborted) return;
+        wait = 15000;
+        if (mode === 'live') feeds.lost();
+        else if (mode !== 'idle') { fill(top, pageHead('Live'), errorState(error, tick)); mode = 'error'; }
+      }
+      if (!signal.aborted) timer = setTimeout(tick, wait);
+    };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); }, { signal });
+    signal.addEventListener('abort', () => clearTimeout(timer));
+    tick();
+  }
+};
+
+async function idleView(board, results, signal) {
+  const next = board.nextSession;
+  const head = pageHead('Live', next ? `Next: ${next.label}, ${dateTime(next.time)}` : 'No session is running.');
+  const latest = list(await results().catch(() => [])).filter(r => r.date).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  // Skip sessions saved without a classification, so the last real result shows.
+  for (const session of latest.slice(0, 4)) {
+    const data = await fetchResult(session.filename, signal).catch(() => null);
+    if (data?.results?.length) return [head, card(`Latest result: ${shortRace(session.meeting)}, ${sessionName(session)}`, classification(data, session.filename))];
+  }
+  return [head, emptyState('Nothing to show yet', 'Timing appears here as soon as a session starts.')];
+}
+
+function pastSessions(items) {
+  const groups = weekends(list(items).filter(i => !/practice/i.test(sessionName(i))));
+  if (!groups.length) return emptyState('No saved sessions yet');
+  return h('ul', { class: 'weekend-list' }, groups.map(g => h('li', {},
+    h('div', {}, h('strong', {}, shortRace(g.meeting)), h('small', { class: 'muted' }, [g.round && `Round ${g.round}`, g.circuit].filter(Boolean).join(' \u00b7 '))),
+    h('div', { class: 'button-row' }, g.sessions.map(s => h('button', { class: 'btn btn-secondary btn-small', type: 'button', on: { click: () => openResult(s) } }, sessionName(s)))))));
+}
+
+const FLAGS = [[/red/i, 'red', 'Red flag'], [/vsc/i, 'yellow', 'Virtual safety car'], [/sc|safety/i, 'yellow', 'Safety car'], [/yellow/i, 'yellow', 'Yellow flag'], [/clear|green/i, 'green', 'Track clear']];
+
+function liveLayout() {
+  const title = h('h1'); const sub = h('p', { class: 'muted' }); const track = h('p', { class: 'track-flag' });
+  const body = h('tbody'); const control = h('div'); const pits = h('div'); const radio = h('div');
+  const el = h('div', {},
+    h('div', { class: 'page-head' }, h('div', {}, title, sub), track),
+    h('div', { class: 'live-grid' },
+      h('div', { class: 'table-wrap' }, h('table', { class: 'table table-live' },
+        h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Pos'), h('th', {}, 'Driver'), h('th', {}, 'Tyre'), h('th', { class: 'num' }, 'Gap'),
+          h('th', { class: 'num wide-only' }, 'Interval'), h('th', { class: 'num' }, 'Last'), h('th', { class: 'num wide-only' }, 'Best'),
+          ['S1', 'S2', 'S3'].map(s => h('th', { class: 'num wide-only' }, s)))), body)),
+      h('div', { class: 'stack' }, card('Race control', control), card('Pit stops', pits), card('Team radio', radio))));
+
+  const pace = (value, overall, personal) => h('td', { class: ['num', 'wide-only', overall ? 'is-overall' : personal && 'is-personal'] }, value || '\u00b7');
+  // Panels are only redrawn when their data changes, so reading or tapping is not interrupted.
+  const seen = new Map();
+  const panel = (key, data, target, draw) => {
+    const stamp = JSON.stringify(data ?? null);
+    if (seen.get(key) === stamp) return;
+    seen.set(key, stamp);
+    fill(target, draw());
+  };
+
+  return {
+    el,
+    lost: () => { sub.textContent = 'Connection lost. Trying again.'; },
+    update(board) {
+      const session = board.status?.session;
+      const laps = board.status?.lap_count;
+      title.textContent = `${shortRace(session?.Meeting?.Name) || 'Live'}: ${session?.Name || 'session'}`;
+      sub.textContent = [laps?.CurrentLap && `Lap ${laps.CurrentLap}${laps.TotalLaps ? ` of ${laps.TotalLaps}` : ''}`, `updated ${time(board.fetchedAt || new Date())}`, board.stale && 'feed is delayed'].filter(Boolean).join(' \u00b7 ');
+      const message = board.status?.track_status?.Message || '';
+      const state = FLAGS.find(([re]) => re.test(message));
+      track.hidden = !message;
+      track.className = `track-flag flag-${state?.[1] || 'green'}`;
+      track.textContent = state?.[2] || message;
+
+      const focused = document.activeElement?.closest?.('.table-live')?.contains(document.activeElement) ? document.activeElement.dataset.driver : null;
+      fill(body, list(board.timing.drivers).map(row => h('tr', { class: row.retired && 'is-out' },
+        h('td', { class: 'num strong' }, row.position || '\u00b7'),
+        h('td', {}, h('button', { class: 'text-btn name-cell', type: 'button', data: { driver: row.driver_number }, 'aria-label': `${row.name || row.acronym}, live details`, on: { click: () => openLiveDriver(row, board) } },
+          teamBar(safeColor(row.team_colour)), h('span', {}, row.acronym || row.name)),
+        row.retired ? h('span', { class: 'tag tag-red' }, 'Out') : row.in_pit && h('span', { class: 'tag tag-gold' }, 'Pit')),
+        h('td', {}, h('span', { class: 'tyres' }, tyre(row.tyre_compound), row.tyre_laps && h('small', { class: 'muted' }, row.tyre_laps))),
+        h('td', { class: 'num' }, String(row.position) === '1' ? 'Leader' : row.gap_to_leader || '\u00b7'),
+        h('td', { class: 'num wide-only' }, String(row.position) === '1' ? '' : row.interval || '\u00b7'),
+        h('td', { class: ['num', row.last_lap_overall_best ? 'is-overall' : row.last_lap_personal_best && 'is-personal'] }, row.last_lap_time || '\u00b7'),
+        h('td', { class: 'num wide-only' }, row.best_lap_time || '\u00b7'),
+        [0, 1, 2].map(i => pace(row.sectors?.[i]?.value, row.sectors?.[i]?.overall_best, row.sectors?.[i]?.personal_best)))));
+      if (focused) body.querySelector(`[data-driver="${CSS.escape(focused)}"]`)?.focus();
+
+      const messages = list(board.raceControl).slice(0, 25);
+      panel('control', messages, control, () => messages.length ? h('ul', { class: 'feed' }, messages.map(m => h('li', { class: 'feed-item' },
+        h('small', { class: 'muted' }, [m.Lap && `Lap ${m.Lap}`, m.Utc && time(/z$/i.test(m.Utc) ? m.Utc : `${m.Utc}Z`)].filter(Boolean).join(' \u00b7 ')), h('p', {}, m.Message)))) : h('p', { class: 'muted' }, 'No messages yet.'));
+      const stops = list(board.pits?.drivers).filter(d => d.total_stops > 0);
+      panel('pits', stops, pits, () => stops.length ? h('ul', { class: 'feed' }, stops.map(d => h('li', { class: 'feed-item feed-row' }, h('strong', {}, d.acronym || d.name), h('span', { class: 'tyres' }, list(d.pit_stops).map(p => tyre(p.compound))), h('span', { class: 'muted' }, plural(d.total_stops, 'stop'))))) : h('p', { class: 'muted' }, 'No stops yet.'));
+      const clips = list(board.teamRadio?.messages).slice(0, 15);
+      panel('radio', clips, radio, () => clips.length ? h('ul', { class: 'feed' }, clips.map(m => radioItem(m))) : h('p', { class: 'muted' }, 'No radio yet.'));
+    }
+  };
+}
