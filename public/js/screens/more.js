@@ -20,11 +20,12 @@ export default {
       location.replace('/');
     };
     root.append(pageHead('More', `Signed in as ${state.me.name}`), h('ul', { class: 'menu card' },
-      LINKS.map(([id, title, text]) => row(id, title, text, { href: `#/${id}` })),
+      !state.me.member && row('predict', 'Join the league', 'With an invitation you can play', { href: '#/join' }),
+      LINKS.filter(([id]) => state.me.member || !['picks', 'history'].includes(id)).map(([id, title, text]) => row(id, title, text, { href: `#/${id}` })),
       state.me.isAdmin && row('admin', 'Administration', 'Scoring, results, players and backups', { href: '#/admin' }),
       !isInstalled() && row('install', 'Install the app', 'Add it to your home screen', { on: { click: install } }),
       row('signout', 'Sign out', 'Remove this account from this device', { on: { click: signOut } })),
-      pushCard(),
+      state.me.member && pushCard(),
       h('p', { class: 'fine' }, `Version ${state.config.version}. An unofficial fan project, not associated with Formula 1. `, h('a', { href: '/privacy.html' }, 'Privacy')));
   }
 };

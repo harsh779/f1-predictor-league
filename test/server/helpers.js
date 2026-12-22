@@ -86,6 +86,8 @@ async function startApp({ season = 2026, now = Date.UTC(season, 2, 1), calendar 
     // Lets a request without `as` pass as somebody who is signed in.
     const { isKnown } = services.players;
     services.players.isKnown = async authId => authId === 'google_visitor' || isKnown(authId);
+    const { byAuthId } = services.players;
+    services.players.byAuthId = async authId => (authId === 'google_visitor' ? { id: 0, name: 'Visitor', auth_id: authId, member: 1 } : byAuthId(authId));
     const server = await new Promise(resolve => { const listener = createApp(services).listen(0, '127.0.0.1', () => resolve(listener)); });
     const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -102,10 +104,10 @@ async function startApp({ season = 2026, now = Date.UTC(season, 2, 1), calendar 
         return { status: response.status, json, text, headers: response.headers };
     }
     let counter = 0;
-    async function addPlayer(name, { admin = false, linked = true } = {}) {
+    async function addPlayer(name, { admin = false, linked = true, member = true } = {}) {
         counter += 1;
         const authId = linked ? `google_${counter}` : null;
-        const id = await services.players.create({ name, authId });
+        const id = await services.players.create({ name, authId, member });
         if (admin) await db.run('UPDATE players SET is_admin = 1 WHERE id = ?', [id]);
         return { id, name, auth_id: authId };
     }
@@ -116,7 +118,14 @@ async function startApp({ season = 2026, now = Date.UTC(season, 2, 1), calendar 
     }
     return {
         world, db, services, call, addPlayer, stop,
-        get: (target, options) => call('GET', target, options), post: (target, body, options) => call('POST', target, { ...options, body: body ?? {} }),
+        get: (target, options) => call('GET', target, options), /** Picks of somebody who has not confirmed yet are sent again after confirming, unless `strict`. */
+        async post(target, body, options) {
+            const send = () => call('POST', target, { ...options, body: body ?? {} });
+            const answer = await send();
+            if (answer.json?.code !== 'NOT_PLAYING' || options?.strict) return answer;
+            await call('POST', '/api/play', { ...options, body: {} });
+            return send();
+        },
         /** Go to just after a race has finished and publish its result. */
         finish(round, { order, qualifying, out, sprint, sprintQualifying } = {}) {
             const race = world.calendar[round - 1];

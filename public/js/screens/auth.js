@@ -3,8 +3,8 @@ import { isInsideApp } from '../pwa.js';
 import { state } from '../state.js';
 
 const MESSAGES = {
-  invite_needed: 'This league is by invitation. Enter the code you got from the league, then sign in again.',
-  invite_wrong: 'That invitation does not work any more. Ask the league for the current one.',
+  invite_wrong: 'That invitation does not work any more. Ask the league for the current one, or leave the field empty to just watch.',
+  watchers_full: 'There is no room for more people who only watch right now. With an invitation to the league you can always come in.',
   name_pending: 'A player with your name already exists. An administrator has been asked to confirm it is you. Try again once they approve.',
   name_taken: 'That name belongs to another player. Please contact your league administrator.',
   oauth_failed: 'Google sign-in did not complete. Please try again.'
@@ -24,17 +24,18 @@ export function renderAuth(main, error) {
   use(invite);
   const codeField = h('label', { class: 'form-field' }, h('span', {}, 'Invitation code'), h('input', {
     name: 'invite', value: invite, maxlength: 20, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', on: { input: e => use(e.currentTarget.value.trim()) }
-  }), h('small', { class: 'muted' }, 'Only for new players.'));
+  }), h('small', { class: 'muted' }, 'Only to join the league. Without it you can watch.'));
   document.title = 'F1 Strategy League';
   fill(main, h('div', { class: 'auth' },
     h('h1', {}, h('span', { class: 'brand-mark' }, 'F1'), ' Strategy League'),
     h('p', { class: 'muted' }, `A free prediction game for friends. Call every Grand Prix of ${state.config.season} before it starts, and see who knows Formula 1 best.`),
+    h('p', { class: 'muted' }, 'Everyone can sign in and watch live timing. Playing is by invitation.'),
     error && h('p', { class: 'notice notice-error', role: 'alert' }, MESSAGES[error] || MESSAGES.oauth_failed),
     isInsideApp() && h('p', { class: 'notice' }, `Google does not allow signing in inside this app. Open this page in ${/android/i.test(navigator.userAgent) ? 'Chrome' : 'Safari'} instead.`),
     invite && !error && h('p', { class: 'notice' }, 'You have an invitation. Sign in to join the league.'),
-    /^invite/.test(error || '') ? codeField : null,
+    /^(invite|watchers)/.test(error || '') ? codeField : null,
     signIn,
-    !/^invite/.test(error || '') && !invite && h('details', {}, h('summary', {}, 'I have an invitation code'), codeField),
+    !/^(invite|watchers)/.test(error || '') && !invite && h('details', {}, h('summary', {}, 'I have an invitation code'), codeField),
     state.config.devLogin && h('a', { class: 'btn btn-quiet', href: '/auth/local-dev' }, 'Local test sign-in'),
     h('ul', { class: 'auth-about' },
       about('Predict', 'Pick the podium, the midfield battles and the backmarkers for every race weekend.'),

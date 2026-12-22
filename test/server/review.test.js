@@ -67,7 +67,7 @@ test('merging into a mid-season sign-in removes the late joiner penalty', async 
     const signedIn = await app.addPlayer('Cara');
     const play = async (round, players) => {
         app.beforeLock(round);
-        for (const player of players) await app.services.league.submit(player.id, PICKS);
+        for (const player of players) { await app.services.league.play(player.id); await app.services.league.submit(player.id, PICKS); }
         app.finish(round);
         assert.equal((await asAdmin('/api/finalize', { round })).json.success, true);
     };
@@ -90,6 +90,7 @@ test('imports and submissions need a fixed number of database round trips', asyn
     const submissions = Array.from({ length: 200 }, (_, index) => ({ user_name: `Player ${index}`, ...PICKS }));
     assert.equal((await asAdmin('/api/admin/import-predictions', { submissions })).json.imported, 200);
     assert.ok(trips < 10, `import used ${trips}`);
+    await app.services.league.play(ann.id);
     trips = 0;
     await app.services.league.submit(ann.id, PICKS);
     assert.ok(trips <= 2, `submit used ${trips}`);
@@ -108,16 +109,16 @@ test('a result that F1 has not finalised is refused, however late it is', async 
     assert.equal((await asAdmin('/api/finalize')).json.success, true);
 });
 
-test('champion picks are secret until they lock, and alone do not enter the races', async t => {
+test('champion picks are secret until they lock', async t => {
     const { app, ann, bob, asAdmin } = await league(t);
     app.beforeLock(1);
     await app.post('/api/season-picks', { season_driver: 'Lando Norris', season_constructor: 'McLaren' }, { as: ann });
     await app.post('/api/season-picks', { season_driver: 'Lando Norris', season_constructor: 'McLaren' }, { as: bob });
     await app.post('/predict', PICKS, { as: ann });
-    assert.deepEqual((await app.get('/api/season-leaderboard')).json.map(row => [row.name, row.season_driver]), [['Ann', null]]);
+    assert.deepEqual((await app.get('/api/season-leaderboard')).json.map(row => [row.name, row.season_driver]), [['Ann', null], ['Bob', null]]);
     app.finish(1);
     await asAdmin('/api/finalize');
-    assert.equal(await app.total(bob), undefined);
+    assert.equal(await app.total(bob), await app.total(ann) - 5, 'a player who missed the race');
     assert.equal((await app.get('/api/season-leaderboard')).json[0].season_driver, 'Lando Norris');
 });
 
@@ -125,6 +126,7 @@ test('a pick that arrived before the lock counts even when the calendar answers 
     const { app, ann } = await league(t);
     const lock = Date.parse(app.world.calendar[0].sessions.qualifying) - 60_000;
     app.world.now = lock - 1000;
+    await app.services.league.play(ann.id);
     const load = app.services.calendar.current;
     app.services.calendar.current = async () => { const answer = await load(); app.world.now = lock + 5000; return answer; };
     assert.equal((await app.post('/predict', PICKS, { as: ann })).status, 200);
@@ -247,7 +249,7 @@ test('merging keeps a late joiner penalty that is still right', async t => {
     const { app, ann, bob, asAdmin } = await league(t);
     const play = async (round, players) => {
         app.beforeLock(round);
-        for (const player of players) await app.services.league.submit(player.id, PICKS);
+        for (const player of players) { await app.services.league.play(player.id); await app.services.league.submit(player.id, PICKS); }
         app.finish(round);
         await asAdmin('/api/finalize', { round });
     };

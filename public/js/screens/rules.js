@@ -16,6 +16,6 @@ export default {
       card('Constructors', items('Teams are ranked by adding both cars\u2019 finishing positions. The lowest total is first.', 'Tied teams share the places between them, and any of those places counts as exact.', `Exact and missed places score the same as for drivers.`)),
       card('Wildcards', items(`Each correct wildcard scores ${signed(r.wildcard)}.`, 'The race loser is the driver who drops the most places from the starting grid. If drivers tie, each of them counts.', 'Sprint weekends add a biggest gainer and a biggest loser for the Sprint.', r.uniqueWildcards ? 'Each wildcard must be a different driver.' : 'You can use the same driver in more than one wildcard.')),
       card('Missing a round or joining late', items(missedRoundText(r), `If you join after the first scored round, you start ${Math.abs(r.newJoinerPenalty)} points below the lowest total in the table.`)),
-      card('Season champions', items(`Correct drivers\u2019 champion: ${signed(r.driverChampion)}.`, `Correct constructors\u2019 champion: ${signed(r.constructorChampion)}.`, 'Both picks lock with the first round of the season.', r.prizeText))));
+      card('Season champions', items(`Correct drivers\u2019 champion: ${signed(r.driverChampion)}.`, `Correct constructors\u2019 champion: ${signed(r.constructorChampion)}.`, 'Both picks lock with the first round of the season.', state.me.prizeText))));
   }
 };

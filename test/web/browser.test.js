@@ -306,12 +306,57 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.reload(); await page.waitForSelector('.auth');
     assert.equal(await target(page), '/auth/google?invite=BOXBOX22', 'kept while Google is open');
     await page.context().close();
-    const other = await open('', { signedIn: false }, { query: '?error=invite_needed' });
-    assert.match(await other.innerText('[role=alert]'), /by invitation/);
+    const other = await open('', { signedIn: false }, { query: '?error=invite_wrong' });
+    assert.match(await other.innerText('[role=alert]'), /just watch/);
     await other.getByLabel('Invitation code').fill('abc 123');
     assert.equal(await target(other), '/auth/google?invite=abc%20123');
     await shot(other, 'invite-390');
     await other.context().close();
+  });
+
+  await t.test('a watcher sees the racing, never the league, and joins with the code', async () => {
+    const page = await open('#/home', { member: false, playing: false, isAdmin: false });
+    assert.deepEqual(await page.locator('#tabbar a').allInnerTexts(), ['Home', 'Live', 'Standings', 'Calendar', 'More']);
+    assert.match(await text(page), /Practice 1 starts in/);
+    assert.doesNotMatch(await text(page), /picks|Asha/i);
+    assert.equal(await page.locator('.offer').count(), 0);
+    await shot(page, 'watcher-home-390');
+    await go(page, 'standings');
+    assert.match(await text(page), /world championship/);
+    assert.doesNotMatch(await page.innerText('.segments'), /League/);
+    await go(page, 'more');
+    assert.doesNotMatch(await text(page), /Everyone.s picks|Seasons|Notifications/);
+    await shot(page, 'watcher-more-390');
+    for (const id of ['predict', 'picks', 'history']) { await page.evaluate(hash => { location.hash = hash; }, `#/${id}`); await page.waitForSelector('.screen-join'); }
+    await shot(page, 'join-390');
+    await page.getByLabel('Invitation code').fill('boxbox22');
+    await page.getByRole('button', { name: 'Join the league' }).click();
+    await page.getByText('Welcome to the league.').waitFor();
+    await page.getByRole('button', { name: 'Yes, I want to play' }).waitFor();
+    assert.match(await page.innerText('#tabbar'), /Predict/);
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
+  await t.test('somebody who watched and opens the invitation link is let in', async () => {
+    const page = await open('#/home', { member: false, playing: false }, { query: '?invite=BOXBOX22' });
+    await page.getByText('Welcome to the league.').waitFor();
+    assert.match(await text(page), /League leaders/);
+    await page.context().close();
+  });
+
+  await t.test('playing is confirmed once, with the consequences in view', async () => {
+    const page = await open('#/predict', { playing: false });
+    const shown = await text(page);
+    assert.match(shown, /Every race counts/); assert.match(shown, /5 points less/); assert.match(shown, /The winner receives a prize/);
+    assert.equal(await page.locator('#pick-p1').count(), 0);
+    await shot(page, 'play-390');
+    await page.getByRole('button', { name: 'Yes, I want to play' }).click();
+    await page.waitForSelector('#pick-p1');
+    assert.equal(mock.state.posts.filter(post => post.path === '/api/play').length, 1);
+    await page.reload(); await page.waitForSelector('#pick-p1');
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
   });
 
   await t.test('a browser inside another app is told to open Chrome', async () => {
