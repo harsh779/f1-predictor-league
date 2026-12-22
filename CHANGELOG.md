@@ -28,6 +28,7 @@ A rebuild of the server around permanent identities, one score ledger and refuse
 - If F1 moved Qualifying after picks had locked and been shown, picks opened again. Only an administrator can reopen them now.
 - Merging players could remove champion bonuses or a correct late joiner penalty.
 - API failures returned a web page instead of an error.
+- An installed app that stayed open never learned about a new version or a changed entry list. It now asks when it returns from the background.
 
 ### Added
 - Administrators can enter a race result, dismiss a race, adjust a score with a reason and close a season.

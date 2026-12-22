@@ -87,20 +87,31 @@ window.addEventListener('online', () => route());
 let hiddenAt = null;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
-  if (hiddenAt && Date.now() - hiddenAt > 60_000 && state.me && !document.querySelector('dialog[open]')) route({ keepPosition: true });
+  if (hiddenAt && Date.now() - hiddenAt > 60_000 && state.me) resume();
   hiddenAt = null;
 });
+// An installed app can stay open for weeks, so it also asks for a new version and the current entry list.
+async function resume() {
+  try {
+    await readConfig();
+  } catch { /* The screens report a connection problem themselves. */ }
+  if (state.me && !document.querySelector('dialog[open]')) route({ keepPosition: true });
+}
 window.addEventListener('hashchange', () => { route(); main.focus({ preventScroll: true }); });
+
+async function readConfig() {
+  state.config = await getSaved('/api/config');
+  document.getElementById('brand-name').textContent = `${state.config.season} League`;
+  registerWorker(state.config.version);
+}
 
 async function start() {
   try {
-    state.config = await getSaved('/api/config');
+    await readConfig();
   } catch (error) {
     fill(main, errorState(error, start));
     return;
   }
-  document.getElementById('brand-name').textContent = `${state.config.season} League`;
-  registerWorker(state.config.version);
   try {
     state.me = await getSaved('/api/me');
   } catch (error) {

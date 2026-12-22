@@ -237,6 +237,31 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.context().close();
   });
 
+  await t.test('an app that stayed open learns about a new version once', async () => {
+    const page = await open('#/standings');
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    mock.state.version = '9.9.2';
+    const away = () => page.evaluate(() => {
+      const now = Date.now();
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      Date.now = () => now + 120_000;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden;
+    });
+    await away();
+    await page.getByRole('button', { name: 'Update' }).waitFor();
+    await away();
+    await page.waitForTimeout(800);
+    assert.equal(await page.getByRole('button', { name: 'Update' }).count(), 1, 'the same version is offered once');
+    await page.getByRole('button', { name: 'Update' }).click();
+    await page.waitForFunction(async () => (await caches.keys()).join() === 'league-shell-9.9.2');
+    await page.waitForSelector('.table-league');
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
   await t.test('sign-in errors are explained, and server errors keep the session', async () => {
     const page = await open('', { signedIn: false }, { query: '?error=name_pending' });
     assert.match(await page.innerText('[role=alert]'), /administrator has been asked/);
