@@ -148,7 +148,7 @@ function slugFor(raceName, round) {
 }
 
 async function up(tx) {
-    for (const sql of TABLES) await tx.run(sql);
+    await tx.batch(TABLES);
 
     const existing = new Set((await tx.all("SELECT name FROM sqlite_master WHERE type = 'table'")).map(row => row.name));
     if (!existing.has('f1_drivers')) return 'new database';
@@ -239,7 +239,8 @@ async function up(tx) {
             [LEGACY_SEASON, slug, index + 1, done ? 'completed' : 'needs_review', now, done ? null : 'Not scored by the 2026 app']);
     });
 
-    for (const { sql, args } of statements) await tx.run(sql, args);
+    // One request: a remote database limits how long a transaction may stay open.
+    await tx.batch(statements);
     return `${drivers.length} players, ${ledger.size} with scores, ${adjustments} adjustments, ${recovered.size} unscored picks recovered, ${review} races need review`;
 }
 
