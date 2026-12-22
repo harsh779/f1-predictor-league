@@ -74,6 +74,7 @@ function createMock() {
     '/predict': data => { s.predictions = { ...data, submitted_at: iso(0) }; s.draft = null; }, '/api/draft-picks': data => { s.draft = { ...data, saved_at: iso(0) }; return { success: true, saved_at: s.draft.saved_at }; },
     '/api/season-picks': data => { s.seasonPicks = data; }, '/auth/logout': () => { s.signedIn = false; },
     '/api/finalize': data => ({ success: true, message: 'Scored.', results: [{ round: data.round || 3, name: 'Japanese Grand Prix', status: 'completed', message: 'Scored.' }] }),
+    '/api/admin/test-discord': () => ({ success: true, message: 'Test message sent. Look for it in the Discord channel.' }),
     '/api/rescore': () => ({ success: true, message: 'Round 1 scored again.', changes: [{ player_id: 1, name: 'Asha Rao', before: -6, after: -4 }] })
   };
   const json = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };

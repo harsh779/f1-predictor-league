@@ -68,6 +68,7 @@ async function startApp({ season = 2026, now = Date.UTC(season, 2, 1), calendar 
         },
         async post(address, body) {
             if (address.includes('googleapis')) return { data: { access_token: 'token' } };
+            if (world.discordDown) respond(404);
             world.messages.push(body.content);
             return { data: {} };
         }
