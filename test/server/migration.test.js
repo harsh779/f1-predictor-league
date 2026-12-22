@@ -61,6 +61,20 @@ test('unscored picks are recovered and no 2026 race is scored without a decision
     assert.equal((await db.get("SELECT COUNT(*) AS n FROM finalizations WHERE status = 'needs_review'")).n, 21);
 });
 
+test('old tables with a name the new model needs are kept under another name', async t => {
+    const db = database(t);
+    // As found in the live database: tables of the very first release.
+    await db.run('CREATE TABLE drivers (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE)');
+    await db.run('CREATE TABLE predictions (id INTEGER PRIMARY KEY AUTOINCREMENT, driver_id INTEGER, race_name TEXT, FOREIGN KEY(driver_id) REFERENCES drivers(id))');
+    await db.run("INSERT INTO drivers (username) VALUES ('first')");
+    await db.run("INSERT INTO predictions (driver_id, race_name) VALUES (1, 'Old race')");
+    await migrate(db, quiet);
+    assert.equal((await db.get('SELECT race_name FROM old_predictions')).race_name, 'Old race');
+    assert.equal((await db.get('SELECT count(*) AS n FROM predictions')).n, 0);
+    assert.equal((await db.get('SELECT username FROM drivers')).username, 'first');
+    await migrate(db, quiet);
+});
+
 test('migrating twice, or on a new database, is safe', async t => {
     const db = database(t);
     await restoreBackup(db, structuredClone(legacy), quiet);

@@ -28,6 +28,7 @@ A rebuild of the server around permanent identities, one score ledger and refuse
 - If F1 moved Qualifying after picks had locked and been shown, picks opened again. Only an administrator can reopen them now.
 - Merging players could remove champion bonuses or a correct late joiner penalty.
 - API failures returned a web page instead of an error.
+- The conversion stopped on a database that still held tables of the first release. They are now kept under another name.
 - An installed app that stayed open never learned about a new version or a changed entry list. It now asks when it returns from the background.
 
 ### Added
