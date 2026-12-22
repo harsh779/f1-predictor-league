@@ -272,8 +272,12 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await away();
     await page.waitForTimeout(800);
     assert.equal(await page.getByRole('button', { name: 'Update' }).count(), 1, 'the same version is offered once');
+    mock.state.version = '9.9.3';
+    await away();
+    await page.waitForTimeout(1500);
+    assert.equal(await page.getByRole('button', { name: 'Update' }).count(), 1, 'a newer version replaces the notice');
     await page.getByRole('button', { name: 'Update' }).click();
-    await page.waitForFunction(async () => (await caches.keys()).join() === 'league-shell-9.9.2');
+    await page.waitForFunction(async () => (await caches.keys()).join() === 'league-shell-9.9.3');
     await page.waitForSelector('.table-league');
     assert.deepEqual(page.problems, []);
     await page.context().close();

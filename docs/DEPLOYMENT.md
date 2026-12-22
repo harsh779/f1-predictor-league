@@ -35,7 +35,8 @@ or in a folder next to this one. Both can share a database, because their tables
 
 1. Merge to `staging`. CI must be green.
 2. Check the test environment: sign in, submit picks, open every screen, score a race in Admin.
-3. Download a full backup from production.
+3. Download a full backup from production. For a release that changes the database, also download the exact database from Turso
+   and rehearse on that copy: it can hold tables that the app does not know.
 4. Stop the old app before the new one starts, so that no pick is written to the old tables after the conversion.
    Do this outside a race weekend. Then deploy f1-live-api to production, then the app. The app needs the data service's version 4 or later.
 5. Check `/healthz`, the standings and Admin.
