@@ -293,6 +293,20 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.context().close();
   });
 
+  await t.test('the privacy page opens without signing in, and from the installed app', async () => {
+    const page = await open('', { signedIn: false });
+    await page.getByRole('link', { name: 'Privacy' }).click();
+    await page.getByRole('heading', { name: 'Who can see it' }).waitFor();
+    assert.equal(new URL(page.url()).pathname, '/privacy.html');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await shot(page, 'privacy-390');
+    await page.goto(new URL('/', page.url()).href);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload(); await page.getByRole('link', { name: 'Privacy' }).click();
+    await page.getByRole('heading', { name: 'Who can see it' }).waitFor();
+    await page.context().close();
+  });
+
   await t.test('sign-in errors are explained, and server errors keep the session', async () => {
     const page = await open('', { signedIn: false }, { query: '?error=name_pending' });
     assert.match(await page.innerText('[role=alert]'), /administrator has been asked/);

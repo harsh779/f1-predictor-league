@@ -4,7 +4,7 @@
 const VERSION = new URL(self.location.href).searchParams.get('v') || 'dev';
 const CACHE = `league-shell-${VERSION}`;
 const SHELL = [
-  '/index.html', '/manifest.json',
+  '/index.html', '/privacy.html', '/manifest.json',
   '/css/base.css', '/css/components.css', '/css/screens.css',
   '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
   '/icons/icon-maskable-512.png', '/icons/apple-touch-180.png',
@@ -40,7 +40,7 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) return;
 
-  const key = request.mode === 'navigate' ? '/index.html' : url.pathname;
+  const key = request.mode === 'navigate' && url.pathname !== '/privacy.html' ? '/index.html' : url.pathname;
   event.respondWith((async () => {
     const cached = await (await caches.open(CACHE)).match(key);
     return cached || fetch(request);

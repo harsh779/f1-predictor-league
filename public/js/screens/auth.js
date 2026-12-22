@@ -16,5 +16,6 @@ export function renderAuth(main, error) {
     h('p', { class: 'muted' }, `Pick the podium, the midfield battles and the backmarkers. An exact call earns ${rules.exact} points, and every place you miss by costs you.`),
     error && h('p', { class: 'notice notice-error', role: 'alert' }, MESSAGES[error] || MESSAGES.oauth_failed),
     h('a', { class: 'btn btn-google', href: '/auth/google' }, 'Sign in with Google'),
-    state.config.devLogin && h('a', { class: 'btn btn-quiet', href: '/auth/local-dev' }, 'Local test sign-in')));
+    state.config.devLogin && h('a', { class: 'btn btn-quiet', href: '/auth/local-dev' }, 'Local test sign-in'),
+    h('p', { class: 'fine' }, h('a', { href: '/privacy.html' }, 'Privacy'))));
 }
