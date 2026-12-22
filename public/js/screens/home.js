@@ -101,7 +101,9 @@ function seasonHero(r, rows = [], closed) {
 
 export function ranked(rows) {
   let place = 0;
-  return rows.map((row, i) => { if (!i || row.total_score !== rows[i - 1].total_score) place = i + 1; return { ...row, place }; });
+  // Who has no scored race yet stands below the others, without a place.
+  const isNew = row => row.races === 0 && rows[0].races > 0;
+  return rows.map((row, i) => { if (!i || row.total_score !== rows[i - 1].total_score) place = i + 1; return isNew(row) ? { ...row, place: '\u00b7', isNew: true } : { ...row, place }; });
 }
 
 function leaderList(rows) {
@@ -112,7 +114,7 @@ function leaderList(rows) {
   if (mine && !top.includes(mine)) top.push(mine);
   return [h('ol', { class: 'leaders' }, top.map(r => h('li', { class: r === mine && 'is-me' },
     h('span', { class: ['place', `place-${r.place}`] }, r.place), h('span', { class: 'grow' }, properName(r.name), r === mine && h('small', {}, ' You')),
-    h('b', { class: 'num' }, signed(r.total_score))))), h('a', { class: 'more-link', href: '#/standings' }, 'Full standings')];
+    h('b', { class: 'num' }, r.isNew ? 'New' : signed(r.total_score))))), h('a', { class: 'more-link', href: '#/standings' }, 'Full standings')];
 }
 
 function schedule(r) {

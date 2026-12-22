@@ -118,3 +118,4 @@ progress::-webkit-progress-bar { background: #e2e2ea; } progress::-webkit-progre
 .screen-more .card + .card { margin-top: var(--gap); } .screen-more .button-row { margin-top: 12px; } .auth summary { cursor: pointer; }
 .admin-grid .card div > p + .button-row { margin-top: 12px; }
 .screen-admin td > .button-row.end { flex-wrap: nowrap; }
+.card .rules + .button-row, .card > p + .button-row { margin-top: 16px; }

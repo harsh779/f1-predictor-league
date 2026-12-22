@@ -31,12 +31,12 @@ const race = (i, lockIn) => {
 const pickSet = n => { const d = i => drivers[(i * 7 + n * 3) % 22].name; const t = i => teams[(i * 3 + n) % 11].name; return { p1: d(0), p2: d(1), p3: d(2), p10: d(3), p11: d(4), p21: d(5), p22: d(6), c1: t(0), c2: t(1), c5: t(2), c6: t(3), c11: t(4), w_race_loser: d(1), w_sprint_gainer: d(8), w_sprint_loser: d(1) }; };
 const names = ['Asha Rao', 'Ben Carter', 'Chen Li', 'Dev Player', HOSTILE, 'Elena Rossi', 'Farid Nasser', 'Grace Kim', 'Hugo Martin', 'Ines Costa'];
 const totals = [-12, -18, -18, -31, -40, -44, -52, -61, -70, -95];
-const board = names.map((name, i) => ({ player_id: i + 1, name, total_score: totals[i], is_vip: i === 0 ? 1 : 0, season_driver: drivers[i].name, season_constructor: teams[i % 11].name }));
+const board = names.map((name, i) => ({ player_id: i + 1, name, total_score: totals[i], races: 3, is_vip: i === 0 ? 1 : 0, season_driver: drivers[i].name, season_constructor: teams[i % 11].name }));
 const result = () => ({ meta: { meeting: 'Japanese Grand Prix', session_name: 'Race', session_type: 'Race', archive_path: 'x/' }, drivers: Object.fromEntries(drivers.map(d => [d.num, { name: d.name.replace(/\S+$/, s => s.toUpperCase()), team: d.team, team_color: d.color }])),
   results: drivers.map((d, i) => ({ position: i + 1, driver_number: String(d.num), gap_to_leader: i ? `+${(i * 3.217).toFixed(3)}` : null, best_lap_time: `1:3${i % 10}.${100 + i}`, laps_completed: i > 19 ? 31 : 53, retired: i > 19, stints: [{ compound: 'MEDIUM' }, { compound: 'HARD' }] })) });
 
 function createMock() {
-  const s = { scenario: 'open', isAdmin: true, member: true, playing: true, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [], failPost: null, delayPost: 0, serverAhead: 0, slug: null };
+  const s = { scenario: 'open', isAdmin: true, member: true, playing: true, newcomer: false, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [], failPost: null, delayPost: 0, serverAhead: 0, slug: null };
   const lockIn = () => (s.scenario === 'open' ? 30 : -2);
   const nextRace = () => {
     const status = { open: 'open', locked: 'locked', live: 'locked', complete: 'season_complete' }[s.scenario];
@@ -59,7 +59,7 @@ function createMock() {
     '/api/me': () => ({ id: 4, name: 'Dev Player', isAdmin: s.isAdmin, member: s.member, playing: s.playing, prizeText: s.member ? 'The winner receives a prize.' : null }), '/api/next-race': nextRace, '/api/calendar': () => races.map((_, i) => race(i, lockIn())),
     '/api/my-prediction': () => s.predictions && { season: 2027, race_slug: nextRace().slug, ...s.predictions }, '/api/draft-picks': () => s.draft && { season: 2027, race_slug: nextRace().slug, ...s.draft }, '/api/season-picks': () => ({ ...s.seasonPicks, seasonLockTime: iso(s.scenario === 'open' ? 30 : -400), seasonLocked: s.scenario !== 'open' }),
     '/api/predictions': () => s.scenario === 'open' ? [403, { error: 'hidden', message: 'Picks are hidden until the lock.', code: 'PICKS_HIDDEN' }] : s.scenario === 'complete' ? [] : names.map((user_name, i) => ({ player_id: i + 1, user_name, round: 4, race_name: 'Miami Grand Prix', submitted_at: iso(-4), ...pickSet(i) })),
-    '/api/season-leaderboard': () => board,
+    '/api/season-leaderboard': () => (s.newcomer ? [...board, { player_id: 11, name: 'Nia New', total_score: 0, races: 0, is_vip: 0, season_driver: null, season_constructor: null }] : board),
     '/api/seasons': () => [{ season: 2027, status: s.closed ? 'closed' : 'open', players: 10, winner: s.closed ? 'Asha Rao' : null }, { season: 2026, status: 'closed', players: 6, winner: 'Asha Rao', driver_champion: 'Kimi Antonelli', constructor_champion: 'Mercedes' }],
     '/api/standings/drivers': () => ({ source: 'live', standings: drivers.map((d, i) => ({ position: i + 1, name: d.name, team: d.team, points: 200 - i * 9, wins: i < 3 ? 3 - i : 0, podiums: i < 6 ? 6 - i : 0 })) }),
     '/api/standings/constructors': () => ({ source: 'live', standings: teams.map((t, i) => ({ position: i + 1, team: t.name, points: 380 - i * 31, wins: i < 2 ? 2 : 0 })) }),

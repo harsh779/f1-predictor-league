@@ -34,7 +34,7 @@ test('a season with a simulated Formula 1', { skip: !available && 'f1-live-api i
         const pick = (player, driver, team) => app('POST', '/api/season-picks', { cookie: players[player], body: { season_driver: driver, season_constructor: team } });
         assert.equal((await pick('Player A', 'Kimi Antonelli', 'Mercedes')).status, 200);
         assert.equal((await pick('Player B', 'Max Verstappen', 'Mercedes')).status, 200);
-        assert.deepEqual((await app('GET', '/api/season-leaderboard')).json, []);
+        assert.deepEqual((await app('GET', '/api/season-leaderboard')).json.map(row => [row.name, row.total_score]), [['Dev Player A', 0], ['Dev Player B', 0]]);
     });
 
     await t.test('a reminder goes out, picks arrive until the last second and stay secret', async () => {

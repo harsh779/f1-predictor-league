@@ -43,8 +43,8 @@ function league(rows, season, signal) {
         h('td', { class: 'num' }, h('span', { class: ['place', `place-${row.place}`] }, row.place)),
         h('td', { class: 'strong' }, properName(row.name), row.player_id === state.me.id && h('small', { class: 'you' }, 'You'), row.is_vip ? h('span', { class: 'tag tag-gold' }, 'VIP') : null),
         h('td', { class: 'wide-only muted' }, [row.season_driver, row.season_constructor].filter(Boolean).join(' / ') || 'No pick'),
-        h('td', { class: 'num wide-only muted' }, row.total_score === leader ? '\u00b7' : leader - row.total_score),
-        h('td', { class: 'num total' }, signed(row.total_score)), h('td', { class: 'num' }, toggle)), detail];
+        h('td', { class: 'num wide-only muted' }, row.isNew || row.total_score === leader ? '\u00b7' : leader - row.total_score),
+        h('td', { class: 'num total' }, row.isNew ? 'New' : signed(row.total_score)), h('td', { class: 'num' }, toggle)), detail];
     })))), h('p', { class: 'fine' }, 'Scores are usually negative. Closest to zero, or above it, wins.')];
 }
 

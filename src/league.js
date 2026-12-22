@@ -152,12 +152,14 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             onChange('season-picks');
         },
 
+        /** Scores are usually negative, so somebody without a scored race comes last, not first with zero. */
         standings: (forSeason = season) => db.all(`
-            SELECT p.id AS player_id, p.name, p.is_vip, COALESCE(SUM(s.score), 0) AS total_score, sp.driver AS season_driver, sp.constructor AS season_constructor
+            SELECT p.id AS player_id, p.name, p.is_vip, COALESCE(SUM(s.score), 0) AS total_score,
+                   COALESCE(SUM(s.kind IN ('prediction', 'imported', 'no_submission')), 0) AS races, sp.driver AS season_driver, sp.constructor AS season_constructor
             FROM entrants e JOIN players p ON p.id = e.player_id
             LEFT JOIN score_entries s ON s.player_id = p.id AND s.season = e.season
             LEFT JOIN season_picks sp ON sp.player_id = p.id AND sp.season = e.season
-            WHERE e.season = ? GROUP BY p.id ORDER BY total_score DESC, p.name COLLATE NOCASE`, [forSeason])
+            WHERE e.season = ? GROUP BY p.id ORDER BY races > 0 DESC, total_score DESC, p.name COLLATE NOCASE`, [forSeason])
             .then(rows => rows.map(withDistinctName).map(row => ({ ...row, is_vip: Boolean(row.is_vip) }))),
 
         /** Standings as players may see them: champion picks stay secret until they lock. */

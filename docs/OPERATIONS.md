@@ -30,10 +30,21 @@ address in Admin, then approve or reject. A rejected person gets a separate new 
 
 **A score must be corrected by hand.** Use Adjust score. The reason is visible to players.
 
-## New players
+## Who sees what
 
-A new person needs the invitation from **Admin, Invitation**: a link, or the code in it. Current players never need it.
-Make a new code if the link reached the wrong people. That ends the old link and changes nothing for players.
+| | Signed in | Invited (member) | Playing |
+|---|---|---|---|
+| Live timing, calendar, news, world championship | Yes | Yes | Yes |
+| League table, names, everyone's picks | No | Yes | Yes |
+| In the table, penalties, reminders, prize | No | No | Yes |
+
+A person becomes a member with the invitation from **Admin, Invitation**: the link, or the code in **More, Join the league**. Make a new code if
+the link reached the wrong people. That ends the old link and changes nothing for members.
+
+A member becomes a player with "Yes, I want to play" on the Predict screen, once per season. Nobody can leave during the season on their own. Admin can remove them.
+
+At most 100 people can only watch, because hosting stops the app for everybody when its free data is used up. Admin, Invitation shows how many there are.
+Remove some in Players to make room. Invited people always get in.
 
 **Someone leaves, or wants their data deleted.** Admin, Players, Remove. The sign-in, email, devices and everything in the current season are
 deleted. Closed seasons keep the name and scores. With an invitation the person can return as a new player. Older backups still hold the data.

@@ -104,3 +104,11 @@ source would have discarded all of that for no benefit.
 **Alerts go to administrators, never to the league's channel.** An outage of the whole app can only be seen from outside, so GitHub looks too. Rejected: a monitoring service that needs another account.
 
 **Record the live feed ourselves.** Formula 1's archive refuses access. Most telemetry is left out, sizes are limited and recordings stay out of backups, because outgoing data is limited.
+
+## 2026-12-22: Watching and playing
+
+**Anyone may watch, the invitation opens the league, and playing is confirmed.** Before, one pick made someone a player for the season, with penalties and a share in the prize. Rejected: asking only "play or watch", because strangers would still see the names of friends.
+
+**Limit people who only watch to 100.** Free hosting stops the app for everybody when the monthly data is used up. Members are never refused.
+
+**Without a scored race, stand last.** Scores are usually negative, so zero would lead the table.

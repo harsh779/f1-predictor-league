@@ -280,3 +280,26 @@ test('there is room for 100 watchers, and always for invited people', async t =>
     await app.post('/api/admin/remove-player', { playerId: first.id }, { as: admin });
     assert.equal(await join(app, '902'), '/', 'removing a watcher makes room');
 });
+
+test('who confirms after the lock is not penalized for that race, stands last, and cannot win without racing', async t => {
+    const app = await start(t);
+    const admin = await app.addPlayer('Admin', { admin: true });
+    const [ann, late, early] = [await app.addPlayer('Ann'), await app.addPlayer('Late'), await app.addPlayer('Early')];
+    app.beforeLock(1);
+    await app.post('/predict', { ...PICKS, p1: PICKS.p22, p22: PICKS.p1 }, { as: ann });
+    await app.post('/api/play', {}, { as: early });
+    const lock = Date.parse((await app.get('/api/next-race')).json.lockTime);
+    app.world.now = lock + 1000; // before the race itself
+    await app.post('/api/play', {}, { as: late });
+    app.finish(1);
+    await app.post('/api/finalize', { round: 1 }, { as: admin });
+    const rows = (await app.get('/api/season-leaderboard')).json.map(row => [row.name, row.races]);
+    assert.deepEqual(rows, [['Ann', 1], ['Early', 1], ['Late', 0]]);
+    assert.ok(await app.total(ann) < 0);
+    assert.equal((await app.db.get('SELECT COUNT(*) AS n FROM score_entries WHERE player_id = ?', [late.id])).n, 0);
+
+    for (let round = 2; round <= 5; round += 1) { app.finish(round); await app.post('/api/admin/dismiss-race', { round }, { as: admin }); }
+    const closed = await app.post('/api/admin/season-close', { season: 2026, driverChampion: 'Lando Norris', constructorChampion: 'McLaren' }, { as: admin });
+    assert.deepEqual([closed.json.success, closed.json.winner], [true, 'Ann']);
+    assert.equal((await app.get('/api/seasons')).json[0].winner, 'Ann');
+});

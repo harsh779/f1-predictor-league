@@ -345,6 +345,14 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.context().close();
   });
 
+  await t.test('a new player without a race stands last, not first with zero', async () => {
+    const page = await open('#/standings', { newcomer: true });
+    const row = page.locator('.table-league tbody tr:not(.detail-row)').last();
+    assert.match(await row.innerText(), /Nia New/); assert.match(await row.innerText(), /New\s*$/);
+    assert.match(await page.locator('.table-league tbody tr').first().innerText(), /Asha Rao/);
+    await page.context().close();
+  });
+
   await t.test('playing is confirmed once, with the consequences in view', async () => {
     const page = await open('#/predict', { playing: false });
     const shown = await text(page);
