@@ -63,6 +63,16 @@ async function main() {
     process.once('SIGTERM', () => app.kill('SIGTERM'));
     process.once('exit', () => app.kill('SIGKILL'));
 
+    // The local sign-in works only on this machine, so the viewers' accounts are made here.
+    // viewers.js then signs its own cookies with the published development secret.
+    (async () => {
+        for (let i = 0; i < Number(process.env.VIEWERS || 30);) {
+            const response = await fetch(`http://localhost:${process.env.PORT || 3000}/auth/local-dev?as=viewer${i}`, { redirect: 'manual' }).catch(() => null);
+            if (response?.status === 302) i += 1; else await new Promise(resolve => setTimeout(resolve, 3000));
+        }
+        console.log('[LOAD] viewer accounts ready');
+    })();
+
     // Fifteen messages a second: two of telemetry, the rest small timing updates.
     const frames = telemetryFrames(numbers);
     let sent = 0;

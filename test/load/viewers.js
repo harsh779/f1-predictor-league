@@ -7,6 +7,7 @@
  *   node test/load/viewers.js http://localhost:3000 30 60     (address, viewers, seconds after everyone is in)
  */
 const [base = 'http://localhost:3000', count = '30', seconds = '60'] = process.argv.slice(2);
+const jwt = require('jsonwebtoken');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const samples = {}; const failures = {}; const ages = []; const gaps = [];
 let events = 0; let measuring = false; let stopped = false; let streamsCut = 0;
@@ -61,9 +62,10 @@ async function viewer(index, cookie) {
 
 (async () => {
     for (let i = 0; i < Number(count); i += 1) {
-        const response = await fetch(`${base}/auth/local-dev?as=viewer${i}`, { redirect: 'manual' });
-        const cookie = response.headers.getSetCookie()[0]?.split(';')[0];
-        if (!cookie) { console.log(`sign-in ${i} was refused (${response.status}), waiting`); i -= 1; await sleep(15_000); continue; }
+        // No expiry: the clock of the app is months ahead.
+        const cookie = `f1_session=${jwt.sign({ auth_id: `dev_viewer${i}` }, 'local-development-only')}`;
+        const response = await fetch(`${base}/api/me`, { headers: { cookie } });
+        if (response.status !== 200) { console.log(`viewer ${i} has no account yet (${response.status}), waiting`); i -= 1; await sleep(5000); continue; }
         viewer(i, cookie);
         await sleep(300);
     }
