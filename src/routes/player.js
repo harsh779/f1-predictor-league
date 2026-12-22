@@ -15,8 +15,7 @@ module.exports = function playerRoutes({ config, league, players, invites, push,
         ...req.player, playing: req.player.member && await league.isPlaying(req.player.id), prizeText: req.player.member ? config.seasonData.prizeText || null : null
     }));
     router.post('/api/join', requirePlayer, writeLimiter, async (req, res) => {
-        if (!await invites.matches(req.body?.code)) throw new AppError(403, 'INVITE_WRONG', 'That invitation code does not work. Ask the league for the current one.');
-        await players.admit(req.player.id);
+        if (!req.player.member) await invites.redeem(req.body?.code, await players.byId(req.player.id));
         res.json({ success: true });
     });
     router.post('/api/play', member, writeLimiter, async (req, res) => {

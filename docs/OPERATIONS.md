@@ -40,12 +40,14 @@ address in Admin, then approve or reject. A rejected person gets a separate new 
 | League table, names, everyone's picks | No | Yes | Yes |
 | In the table, penalties, reminders, prize | No | No | Yes |
 
-A person becomes a member with the invitation from **Admin, Invitation**: the link, or the code in **More, Join the league**. Make a new code if
-the link reached the wrong people. That ends the old link and changes nothing for members.
+A person becomes a member with a code from **Admin, Invitations**: through its link, or by typing it. Say for how many people a new code is. It
+closes by itself when they have joined, so passing it on has no effect then. Several codes can be open. Administrators with notifications on
+are told about everybody who joins. Remove somebody you do not know: the place is free again, but not for the same account with the same code.
+Deleting a code changes nothing for people who joined with it.
 
 A member becomes a player with "Yes, I want to play" on the Predict screen, once per season. Nobody can leave during the season on their own. Admin can remove them.
 
-At most 100 people can only watch, because hosting stops the app for everybody when its free data is used up. Admin, Invitation shows how many there are.
+At most 100 people can only watch, because hosting stops the app for everybody when its free data is used up. Admin, Invitations shows how many there are.
 Remove some in Players to make room. Invited people always get in.
 
 **Someone leaves, or wants their data deleted.** Admin, Players, Remove. The sign-in, email, devices and everything in the current season are

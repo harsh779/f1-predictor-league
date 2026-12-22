@@ -4,7 +4,7 @@ const { AppError } = require('./errors');
 const { normalizeName } = require('./rules');
 const { forgetLegacyAccount } = require('./migrations/001-season-model');
 
-const PLAYER = 'SELECT id, name, auth_id, email, is_admin, is_vip, member FROM players';
+const PLAYER = 'SELECT id, name, auth_id, email, is_admin, is_vip, member, invitation_id FROM players';
 /** Free hosting has a monthly data limit, and reaching it would stop the app for the players too. */
 const WATCHER_LIMIT = 100;
 
@@ -36,19 +36,16 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
         return Number(lastInsertRowid);
     }
 
-    const admit = id => db.run('UPDATE players SET member = 1 WHERE id = ?', [id]);
-
     /**
      * Sign in with a verified Google identity. A name match alone never hands over
      * an existing record: an administrator has to approve that link.
-     * Without an invitation a new person can only watch.
+     * A new person can only watch until the invitation is redeemed. `invited` only means that there is always room to come in.
      */
-    async function signIn({ authId, name, email, invited = false }) {
+    async function signIn({ authId, name, email, invited = false, member = false }) {
         const label = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Player';
         const known = await byAuthId(authId);
         if (known) {
             await db.run('UPDATE players SET name = ?, email = ? WHERE id = ?', [label, email || null, known.id]);
-            if (invited) await admit(known.id);
             return { player: { ...known, name: label } };
         }
         const request = await db.get('SELECT status FROM link_requests WHERE auth_id = ?', [authId]);
@@ -63,11 +60,11 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
             }
         }
         if (!invited && await watchers() >= WATCHER_LIMIT) return { full: true };
-        return { player: await byId(await create({ name: label, authId, email, member: invited })) };
+        return { player: await byId(await create({ name: label, authId, email, member })) };
     }
 
     return {
-        byAuthId, byId, requireById, create, signIn, isAdmin, isMember, admit, watchers, WATCHER_LIMIT,
+        byAuthId, byId, requireById, create, signIn, isAdmin, isMember, watchers, WATCHER_LIMIT,
 
         linkRequests: () => db.all(`SELECT r.id, r.google_name, r.google_email, r.player_id, p.name AS player_name, r.requested_at
                                     FROM link_requests r JOIN players p ON p.id = r.player_id
@@ -117,7 +114,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
                 const history = await tx.get(`SELECT 1 AS yes WHERE EXISTS (SELECT 1 FROM entrants WHERE player_id = ?) OR EXISTS (SELECT 1 FROM score_entries WHERE player_id = ?)
                                               OR EXISTS (SELECT 1 FROM seasons WHERE winner_id = ?)`, [player.id, player.id, player.id]);
                 if (history) {
-                    await tx.run('UPDATE players SET auth_id = NULL, email = NULL, former = 1 WHERE id = ?', [player.id]);
+                    await tx.run('UPDATE players SET auth_id = NULL, email = NULL, invitation_id = NULL, former = 1 WHERE id = ?', [player.id]);
                     return true;
                 }
                 for (const table of ['predictions', 'prediction_log', 'season_picks']) await tx.run(`DELETE FROM ${table} WHERE player_id = ?`, [player.id]);
@@ -125,7 +122,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
                 return false;
             });
             known.delete(player.auth_id);
-            return { name: player.name, kept };
+            return { name: player.name, kept, authId: player.auth_id, invitationId: player.invitation_id };
         },
 
         makeAdmin: id => db.run('UPDATE players SET is_admin = 1 WHERE id = ?', [id]),
@@ -166,7 +163,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
         /** Move everything from a duplicate onto the real player, then remove the duplicate. */
         merge: (sourceId, targetId) => db.transaction(async tx => {
             const [source, target] = [Number(sourceId), Number(targetId)];
-            const found = await tx.all('SELECT id, auth_id, member FROM players WHERE id IN (?, ?)', [source, target]);
+            const found = await tx.all('SELECT id, auth_id, member, invitation_id FROM players WHERE id IN (?, ?)', [source, target]);
             if (source === target || found.length !== 2) throw new AppError(400, 'INVALID_MERGE', 'Choose two different existing players.');
             const clash = await tx.get(`SELECT a.race_name FROM score_entries a JOIN score_entries b
                                         ON a.season = b.season AND a.race_slug = b.race_slug
@@ -198,6 +195,8 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
             const sourceAuth = found.find(player => player.id === source).auth_id;
             await tx.run('DELETE FROM players WHERE id = ?', [source]);
             if (found.some(player => player.member)) await tx.run('UPDATE players SET member = 1 WHERE id = ?', [target]);
+            const from = found.find(player => player.id === source).invitation_id;
+            if (from) await tx.run('UPDATE players SET invitation_id = COALESCE(invitation_id, ?) WHERE id = ?', [from, target]);
             if (sourceAuth) await tx.run('UPDATE players SET auth_id = ? WHERE id = ? AND auth_id IS NULL', [sourceAuth, target]);
         })
     };

@@ -41,7 +41,7 @@ function createServices({ config, db, backupDb = null, now = Date.now, http, sen
     const scoring = createScoring({ db, calendar, results, league, discord, push, season, now, onChange, log });
     const live = createLive({ api, calendar, careers, http, now });
     const health = createHealth({ db, api, calendar, push, now, log });
-    const invites = createInvites({ db });
+    const invites = createInvites({ db, config, push, now, log });
     return { config, season, db, api, calendar, results, discord, players, invites, push, health, league, scoring, backup, live, now, log, http };
 }
 

@@ -95,7 +95,8 @@ module.exports = function adminRoutes({ config, calendar, league, players, scori
         done(res, 'Saved.');
     });
     router.post('/admin/remove-player', async (req, res) => {
-        const { name, kept } = await players.remove(req.body?.playerId);
+        const { name, kept, ...account } = await players.remove(req.body?.playerId);
+        await invites.keepOut(account);
         backup.schedule('player-removed');
         done(res, kept ? `${name}'s account is removed. Past seasons still show the name.` : `${name} is removed.`, { kept });
     });
@@ -108,9 +109,13 @@ module.exports = function adminRoutes({ config, calendar, league, players, scori
         await players.merge(req.body?.sourceId, req.body?.targetId);
         done(res, 'Players merged.');
     });
-    const inviteAnswer = code => ({ code, link: `${config.appUrl}/?invite=${code}` });
-    router.get('/admin/invite', async (_req, res) => res.json({ ...inviteAnswer(await invites.current()), watchers: await players.watchers(), watcherLimit: players.WATCHER_LIMIT }));
-    router.post('/admin/invite', async (_req, res) => done(res, 'New invitation made. The old one no longer works.', inviteAnswer(await invites.renew())));
+    const withLink = row => ({ ...row, link: `${config.appUrl}/?invite=${row.code}` });
+    router.get('/admin/invites', async (_req, res) => res.json({ invitations: (await invites.list()).map(withLink), watchers: await players.watchers(), watcherLimit: players.WATCHER_LIMIT }));
+    router.post('/admin/invites', async (req, res) => {
+        const made = await invites.create(req.body?.places);
+        done(res, `Code ${made.code} is ready for ${made.places === 1 ? '1 person' : `${made.places} people`}.`, { invitation: withLink(made) });
+    });
+    router.post('/admin/delete-invite', async (req, res) => { await invites.remove(req.body?.id); done(res, 'The code no longer works. Everybody who joined stays.'); });
 
     router.get('/admin/recordings', async (_req, res) => res.json((await api.read('/recordings', { ttlMs: 30_000 })).value));
     router.get('/admin/recordings/:session', async (req, res) => {

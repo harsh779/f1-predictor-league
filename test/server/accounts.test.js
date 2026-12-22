@@ -6,7 +6,7 @@ const { startApp, PICKS } = require('./helpers');
 
 async function signIn(app, user, { tamper, invite } = {}) {
     app.world.google = user;
-    const code = invite ?? await app.services.invites.current();
+    const code = invite ?? (await app.services.invites.create(1)).code;
     const start = await app.get(`/auth/google${code ? `?invite=${code}` : ''}`);
     const cookie = start.headers.getSetCookie().map(value => value.split(';')[0]).filter(value => !value.endsWith('=')).join('; ');
     const state = tamper || new URL(start.headers.get('location')).searchParams.get('state');

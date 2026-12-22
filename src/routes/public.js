@@ -50,7 +50,7 @@ module.exports = function publicRoutes({ health, invites, requireSession, requir
 
     /** Tells somebody at once that a code is wrong, instead of after signing in. Limited per address, so codes cannot be guessed. */
     router.post('/invite/check', heavyLimiter, async (req, res) => {
-        if (!await invites.matches(req.body?.code)) throw new AppError(403, 'INVITE_WRONG', 'That invitation code does not work.');
+        await invites.check(req.body?.code);
         res.json({ success: true });
     });
 

@@ -36,7 +36,7 @@ const result = () => ({ meta: { meeting: 'Japanese Grand Prix', session_name: 'R
   results: drivers.map((d, i) => ({ position: i + 1, driver_number: String(d.num), gap_to_leader: i ? `+${(i * 3.217).toFixed(3)}` : null, best_lap_time: `1:3${i % 10}.${100 + i}`, laps_completed: i > 19 ? 31 : 53, retired: i > 19, stints: [{ compound: 'MEDIUM' }, { compound: 'HARD' }] })) });
 
 function createMock() {
-  const s = { scenario: 'open', isAdmin: true, member: true, playing: true, newcomer: false, boards: 0, hang: 0, silent: null, nextMs: 500, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [], failPost: null, delayPost: 0, serverAhead: 0, slug: null };
+  const s = { scenario: 'open', isAdmin: true, member: true, playing: true, newcomer: false, invites: [{ id: 2, code: 'BOXBOX22', places: 5, used: 2, people: 'Asha Rao, Ben Carter', link: 'http://localhost/?invite=BOXBOX22' }, { id: 1, code: 'GRIDGRID', places: 1, used: 1, people: 'Chen Li', link: 'http://localhost/?invite=GRIDGRID' }], boards: 0, hang: 0, silent: null, nextMs: 500, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [], failPost: null, delayPost: 0, serverAhead: 0, slug: null };
   const lockIn = () => (s.scenario === 'open' ? 30 : -2);
   const nextRace = () => {
     const status = { open: 'open', locked: 'locked', live: 'locked', complete: 'season_complete' }[s.scenario];
@@ -72,7 +72,7 @@ function createMock() {
     '/api/live/results': () => [['2027_R04_Sprint.json', 'Sprint', 'Miami Grand Prix', 4, '2027-05-01'], ['2027_R03_Race.json', 'Race', 'Japanese Grand Prix', 3, '2027-03-28'], ['2027_R03_Qualifying.json', 'Qualifying', 'Japanese Grand Prix', 3, '2027-03-27'], ['2027_R02_Race.json', 'Race', 'Chinese Grand Prix', 2, '2027-03-14']].map(([filename, session_name, meeting, round, date]) => ({ filename, session_name, session_type: session_name, meeting, round, date, circuit: races[round - 1][2] })),
     '/api/paddock-news': () => ({ items: [{ title: 'Teams confirm plans for the next round <b>"live"</b>', link: 'https://example.com/1', pubDate: iso(-5) }, { title: 'Bad link', link: 'javascript:alert(1)' }] }),
     '/api/push/key': () => ({ key: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM' }),
-    '/api/admin/invite': () => ({ code: 'BOXBOX22', link: 'http://localhost/?invite=BOXBOX22', watchers: 12, watcherLimit: 100 }),
+    '/api/admin/invites': () => ({ invitations: s.invites, watchers: 12, watcherLimit: 100 }),
     '/api/admin/recordings': () => ({ recordings: [{ session: '2027-03-12_Bahrain_Grand_Prix_Practice_1', started: iso(-30), parts: 12, bytes: 812345 }] }),
     '/api/admin/users': () => board.map(b => ({ id: b.player_id, name: b.name, total_score: b.total_score, is_vip: b.is_vip, linked: b.player_id !== 3, admin: b.player_id === 4, member: b.player_id !== 9, entered: b.player_id < 8 })),
     '/api/admin/link-requests': () => [{ id: 1, google_name: 'Chen Li', google_email: 'chen@example.test', player_id: 3, player_name: 'Chen Li', requested_at: iso(-3) }],
@@ -83,7 +83,8 @@ function createMock() {
     '/api/season-picks': data => { s.seasonPicks = data; }, '/auth/logout': () => { s.signedIn = false; },
     '/api/finalize': data => ({ success: true, message: 'Scored.', results: [{ round: data.round || 3, name: 'Japanese Grand Prix', status: 'completed', message: 'Scored.' }] }),
     '/api/push/test': () => ({ success: true, message: 'Sent. It should appear in a few seconds.' }),
-    '/api/admin/invite': () => ({ success: true, message: 'New invitation made. The old one no longer works.', code: 'PITLANE3', link: 'http://localhost/?invite=PITLANE3' }),
+    '/api/admin/invites': data => { s.invites = [{ id: 3, code: 'PITLANE3', places: data.places, used: 0, people: null, link: 'http://localhost/?invite=PITLANE3' }, ...s.invites]; return { success: true, message: `Code PITLANE3 is ready for ${data.places} people.` }; },
+    '/api/admin/delete-invite': data => { s.invites = s.invites.filter(row => row.id !== data.id); return { success: true, message: 'The code no longer works. Everybody who joined stays.' }; },
     '/api/play': () => { s.playing = true; }, '/api/join': data => { if (/^BOXBOX22$/i.test(data.code)) s.member = true; else return { success: false }; },
     '/api/admin/remove-player': () => ({ success: true, message: 'Removed.' }),
     '/api/admin/test-discord': () => ({ success: true, message: 'Test message sent. Look for it in the Discord channel.' }),
