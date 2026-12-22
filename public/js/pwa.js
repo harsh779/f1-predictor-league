@@ -19,11 +19,13 @@ export async function install() {
 
 let accepted = false;
 let offered = null;
+let closeOffer = null;
 
 function offer(worker) {
   if (worker === offered) return;
   offered = worker;
-  toast('A new version is ready.', {
+  closeOffer?.(); // an even newer version replaces the one offered before
+  closeOffer = toast('A new version is ready.', {
     sticky: true,
     action: { label: 'Update', run: () => { accepted = true; worker.postMessage('activate-update'); } }
   });
