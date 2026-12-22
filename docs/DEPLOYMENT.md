@@ -23,6 +23,9 @@ With `F1_TIMING_API=embedded` the app starts f1-live-api itself, on an internal 
 again if it stops. One free hosting service is then enough. The app finds it in `F1_LIVE_API_DIR`, in `node_modules/f1-live-api`
 or in a folder next to this one. Both can share a database, because their tables have different names.
 
+`package.json` installs one exact version of f1-live-api. After a change there, install the new commit here:
+`npm install --save-exact "f1-live-api@https://github.com/harsh779/f1-live-api/archive/<commit>.tar.gz"`.
+
 - Formula 1 refuses some hosting companies. On 22 December 2026 it accepted Render without a proxy and refused Northflank.
 - Render gives a workspace 750 free hours a month, and an always-on service uses up to 744. Other free services in the same
   workspace share those hours. When they run out, Render stops all of them until the next month.
