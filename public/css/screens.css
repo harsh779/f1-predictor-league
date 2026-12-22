@@ -113,3 +113,4 @@ progress::-webkit-progress-bar { background: #e2e2ea; } progress::-webkit-progre
 .table-wrap + .fine { margin-top: 10px; }
 .key-speed { --key: var(--speed); }
 .page-text { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; display: grid; gap: 14px; } .page-text h2 { margin-top: 18px; } .page-text ul { list-style: disc; padding-left: 22px; display: grid; gap: 8px; }
+.auth-about { display: grid; gap: 14px; padding-block: 18px; border-block: 1px solid var(--line); } .auth .notice { margin: 0; }
