@@ -12,7 +12,7 @@
 .countdown b { font-size: 2.1rem; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
 .countdown small { font-family: var(--font); color: var(--muted); font-size: .82rem; }
 .page-head .countdown b { font-size: 1.6rem; }
-.columns { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--gap); }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); }
 .leaders li { display: flex; align-items: center; gap: 12px; padding: 7px 8px; border-top: 1px solid var(--line); }
 .leaders li:first-child { border-top: 0; } .leaders b { font-size: 1.25rem; }
 .leaders .is-me { background: #fff8f7; box-shadow: inset 4px 0 var(--red); } .leaders small, .you { color: var(--red-dark); font-weight: 700; }
@@ -107,7 +107,7 @@ progress::-webkit-progress-bar { background: #e2e2ea; } progress::-webkit-progre
   .auth { margin-top: 4vh; padding: 24px; } .segments { display: flex; } .segments a { flex: 1; text-align: center; padding-inline: 6px; }
 }
 .race-actions { margin-top: 8px; } .race-actions .btn { min-height: 38px; padding: 4px 13px; font-size: .92rem; } .weather-note { margin-top: 12px; }
-.columns.single { grid-template-columns: minmax(0, 1fr); } .columns.single > :last-child { display: none; }
+.columns.single { grid-template-columns: minmax(0, 1fr); } .columns.single > .home-weekend { display: none; }
 @media (min-width: 1081px) { .pick-groups .card-wide { grid-column: span 2; grid-template-columns: 1fr 1fr; } .card-wide .card-title, .card-wide .pick-list { grid-column: 1 / -1; } }
 .table-live th, .table-live td { padding-block: 4px; } .table-live .tag { vertical-align: middle; } .table-picks .is-me th { background: #fff8f7; }
 .table-wrap + .fine { margin-top: 10px; }

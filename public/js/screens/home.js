@@ -9,12 +9,12 @@ export default {
   title: 'Home',
   render(root, { signal }) {
     const hero = h('section', { class: 'hero' });
-    const side = h('div', { class: 'stack' });
     const board = h('div'); const weekend = h('div'); const weather = h('div'); const news = h('div');
     const redraw = () => this.render(Object.assign(root, { textContent: '' }), { signal });
-    root.append(hero, h('div', { class: 'columns' },
-      h('div', { class: 'stack' }, card('League leaders', board), card('Paddock news', news)),
-      side));
+    const columns = h('div', { class: 'columns' },
+      h('div', { class: 'stack home-weekend' }, card('Track and weather', weather), card('Weekend schedule', weekend)),
+      h('div', { class: 'stack' }, card('Paddock news', news)));
+    root.append(hero, columns, card('League leaders', board));
 
     const race = shared(() => nextRace(signal));
     const leaders = shared(() => getSaved('/api/season-leaderboard', { signal }));
@@ -30,17 +30,15 @@ export default {
       return { r, rows, closed: seasons?.find(x => x.season === r.season)?.status === 'closed', mine: saved };
     }, ({ r, rows, closed, mine }) => complete(r) ? seasonHero(r, rows, closed) : raceHero(r, mine || {}, signal, redraw), { rows: 5 });
 
-    load(board, signal, leaders, rows => leaderList(rows), { rows: 5 });
-    // Between seasons there is no weekend to show, so the side column is left out.
-    race().then(r => {
-      if (signal.aborted) return;
-      root.querySelector('.columns').classList.toggle('single', complete(r));
-      if (complete(r)) return;
-      side.append(card('Weekend schedule', weekend), card('Track and weather', weather));
-      load(weekend, signal, race, schedule);
-      load(weather, signal, async () => ({ r: await race(), w: await get('/api/live/weather', { signal }).catch(() => null) }), trackCard);
-    }).catch(() => { root.querySelector('.columns').classList.add('single'); });
+    // Between seasons there is no weekend to show, so its column is left out.
+    race().then(r => { columns.classList.toggle('single', complete(r)); }, () => { columns.classList.add('single'); });
+    load(weather, signal, async () => {
+      const r = await race();
+      return { r, w: complete(r) ? null : await get('/api/live/weather', { signal }).catch(() => null) };
+    }, trackCard);
+    load(weekend, signal, race, schedule, { rows: 5 });
     load(news, signal, () => getSaved('/api/paddock-news', { signal }), newsList);
+    load(board, signal, leaders, rows => leaderList(rows), { rows: 5 });
   }
 };
 

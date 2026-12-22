@@ -199,6 +199,23 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.context().close();
   });
 
+  await t.test('Home puts the track first and the league leaders last', async () => {
+    const titles = page => page.locator('main .card-title:visible').allInnerTexts();
+    for (const width of [390, 1440]) {
+      const page = await open('#/home', {}, { width });
+      assert.deepEqual(await titles(page), ['Track and weather', 'Weekend schedule', 'Paddock news', 'League leaders']);
+      const tops = await page.locator('main .card').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().top));
+      assert.equal(Math.max(...tops), tops.at(-1), 'the leaders are below everything else');
+      await shot(page, `home-order-${width}`);
+      assert.deepEqual(page.problems, []);
+      await page.context().close();
+    }
+    const page = await open('#/home', { scenario: 'complete' });
+    assert.deepEqual(await titles(page), ['Paddock news', 'League leaders']);
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
   await t.test('a forecast never shows a track temperature', async () => {
     const page = await open('#/home', { forecast: true });
     const card = page.locator('.card', { hasText: 'Track and weather' });
