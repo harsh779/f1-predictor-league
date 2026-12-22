@@ -158,6 +158,7 @@ function slugFor(raceName, round) {
 }
 
 async function up(tx) {
+    await setAside(tx);
     await tx.batch(TABLES);
 
     const existing = new Set((await tx.all("SELECT name FROM sqlite_master WHERE type = 'table'")).map(row => row.name));
@@ -254,6 +255,18 @@ async function up(tx) {
     add('INSERT INTO f1_meta (key, value) VALUES (?, ?)', [LEGACY_MARK, await legacyFingerprint(tx)]);
     await tx.batch(statements);
     return `${drivers.length} players, ${ledger.size} with scores, ${adjustments} adjustments, ${recovered.size} unscored picks recovered, ${review} races need review`;
+}
+
+/**
+ * The first releases of 2026 used plain names such as "predictions". Any old table
+ * with a name this model needs is kept under a new name. Nothing is deleted.
+ */
+async function setAside(tx) {
+    const needed = TABLES.map(sql => /^CREATE TABLE (?!IF )(\w+)/.exec(sql)?.[1]).filter(Boolean);
+    const existing = new Set((await tx.all("SELECT name FROM sqlite_master WHERE type = 'table'")).map(row => row.name));
+    for (const name of needed.filter(table => existing.has(table))) {
+        await tx.run(`ALTER TABLE ${name} RENAME TO old_${name}`);
+    }
 }
 
 /** Identifies the content of the old tables that players and scoring write to. */
