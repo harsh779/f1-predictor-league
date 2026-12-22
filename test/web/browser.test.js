@@ -577,6 +577,26 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.context().close();
   });
 
+  await t.test('the administrator says for how many people a new code is', async () => {
+    const page = await open('#/admin');
+    const cardOf = page.locator('.card', { hasText: 'Invitations' }).first();
+    assert.match(await cardOf.innerText(), /2 of 5 joined/); assert.match(await cardOf.innerText(), /Closed, everybody is in/);
+    assert.equal(await cardOf.getByRole('button', { name: 'Share' }).count(), 1, 'a full code is not shared any more');
+    await page.getByLabel('New code: for how many people?').fill('8');
+    await page.getByRole('button', { name: 'Make code' }).click();
+    await cardOf.getByText('0 of 8 joined').waitFor();
+    assert.deepEqual(mock.state.posts.at(-1), { path: '/api/admin/invites', data: { places: 8 } });
+    await cardOf.scrollIntoViewIfNeeded(); await cardOf.screenshot(SHOTS ? { path: `${SHOTS}/invitations-390.png` } : {});
+    await cardOf.getByRole('button', { name: 'Delete' }).first().click();
+    await page.locator('dialog').getByRole('button', { name: 'Delete code' }).click();
+    await cardOf.getByText('0 of 8 joined').waitFor({ state: 'detached' });
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+    const full = await open('', { signedIn: false }, { query: '?error=invite_full' });
+    assert.match(await full.innerText('#code-error'), /has joined already/);
+    await full.context().close();
+  });
+
   await t.test('admin actions confirm first and send the agreed requests', async () => {
     const page = await open('#/admin', {}, { width: 1440 });
     const row = page.locator('.table-races tr', { hasText: 'Japanese' });

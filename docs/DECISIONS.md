@@ -126,3 +126,9 @@ source would have discarded all of that for no benefit.
 **Store the explanation with the score.** It is written in the same transaction and replaced when a result is corrected, so it always belongs to the stored points. Rejected: calculating it when somebody looks, because rules or results could have changed since.
 
 **With equal points the most exact calls win, then the title is shared.** Exact calls are exact places and correct wildcards. The owner decided this. Before, the alphabet decided, although the winner receives money.
+
+## 2026-12-22: Codes for a number of people
+
+**Every code is for the number of people the administrator enters.** One shared code could be passed on without limit. Rejected: only personal codes, because the owner would have to make one for every friend. A code for one person is still possible.
+
+**Keep a fingerprint of a removed account until the code is deleted.** Otherwise somebody who was removed could come straight back with the same link.

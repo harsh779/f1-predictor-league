@@ -131,18 +131,28 @@ const backups = () => card('Backups', h('p', { class: 'muted' }, 'A full copy of
   action('Download independent copy', b => run(b, () => download('/api/admin/download-independent-backup', 'league-independent-backup.json'), { done: 'Backup downloaded.' }))));
 
 function invitation() {
-  const body = h('div');
-  let room = null;
-  const show = ({ link, code, watchers, watcherLimit }) => body.replaceChildren(
-    h('p', {}, 'Code: ', h('strong', {}, code)), (room ??= h('p', { class: 'fine' }, `Only watching: ${watchers} of ${watcherLimit}. Remove some in Players to make room.`)),
-    h('div', { class: 'button-row' },
-      action('Share invitation', async () => {
-        if (navigator.share) return navigator.share({ title: 'F1 Strategy League', text: 'Join our F1 prediction league:', url: link }).catch(() => {});
-        try { await navigator.clipboard.writeText(link); toast('Link copied.', { kind: 'success' }); } catch { toast(link, { seconds: 20 }); }
-      }, 'primary'),
-      action('Make a new code', b => run(b, () => post('/api/admin/invite'), { after: show, ask: { title: 'Make a new invitation?', message: 'The old link stops working at once. Current players are not affected.', confirm: 'Make new code' } }))));
-  get('/api/admin/invite').then(show, error => body.replaceChildren(h('p', { class: 'muted' }, error.message)));
-  return card('Invitation', h('p', { class: 'muted' }, 'Anyone can sign in and watch. This link or code lets people into the league. Members never need it again.'), body);
+  const codes = h('div'); const room = h('p', { class: 'fine' });
+  const share = async ({ link, places }) => {
+    const text = places === 1 ? 'Your invitation to our F1 prediction league. It works for one person:' : 'Join our F1 prediction league:';
+    if (navigator.share) return navigator.share({ title: 'F1 Strategy League', text, url: link }).catch(() => {});
+    try { await navigator.clipboard.writeText(link); toast('Link copied.', { kind: 'success' }); } catch { toast(link, { seconds: 20 }); }
+  };
+  const draw = ({ invitations, watchers, watcherLimit }) => {
+    room.textContent = `Only watching: ${watchers} of ${watcherLimit}. Remove some in Players to make room.`;
+    codes.replaceChildren(invitations.length ? h('ul', { class: 'feed' }, invitations.map(row => {
+      const full = row.used >= row.places;
+      return h('li', { class: 'feed-item' },
+        h('div', { class: 'invite-head' }, h('strong', { class: 'invite-code' }, row.code), h('span', { class: ['tag', full ? '' : 'tag-green'] }, full ? 'Closed, everybody is in' : `${row.used} of ${row.places} joined`)),
+        row.people && h('p', { class: 'fine' }, row.people),
+        h('div', { class: 'button-row' }, !full && action('Share', () => share(row), 'primary'),
+          action('Delete', b => run(b, () => post('/api/admin/delete-invite', { id: row.id }), { after: reload, ask: { title: `Delete code ${row.code}?`, message: 'Nobody new can join with it. Everybody who joined stays.', confirm: 'Delete code' } }))));
+    })) : h('p', { class: 'muted' }, 'No codes yet. Make one below.'));
+  };
+  const reload = () => get('/api/admin/invites').then(draw, error => codes.replaceChildren(h('p', { class: 'muted' }, error.message)));
+  reload();
+  return card('Invitations', h('p', { class: 'muted' }, 'Anyone can sign in and watch. A code lets people into the league. It closes by itself when everybody it was for has joined, and you are told about each one.'), codes,
+    form((v, button, element) => run(button, () => post('/api/admin/invites', { places: Number(v.places) }), { after: () => { element.reset(); reload(); } }),
+      input('New code: for how many people?', { name: 'places', type: 'number', min: 1, max: 200, step: 1, required: true, inputmode: 'numeric' }), h('div', { class: 'button-row' }, h('button', { class: 'btn btn-secondary' }, 'Make code'))), room);
 }
 
 function recordings(signal) {

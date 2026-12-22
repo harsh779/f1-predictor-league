@@ -14,6 +14,7 @@ session that introduced the practice and back-fills that day's commits.
 - Equal points at the end of the season: the most exact calls win. If that is equal too, the season is shared.
 - Anyone can sign in and watch: live timing, calendar, news and the world championship. At most 100 people who only watch.
 - The league, with its table, names and picks, needs the invitation link or code. Members never need it again.
+- Administrators say for how many people a new code is. It closes when they have joined, and they are told about everybody who joins. Several codes can be open.
 - The first screen has a button to join with a code. A wrong code is reported at once, before signing in with Google.
 - Playing is confirmed once per season, with the consequences in view. Before that nobody is in the table or gets penalties.
 - Reminders as notifications on Android, iPhone and computers, for players who have not submitted.

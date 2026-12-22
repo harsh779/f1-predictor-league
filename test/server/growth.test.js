@@ -8,6 +8,7 @@ const { createPhoneReminders, repeat } = require('../../src/jobs');
 
 const MINUTE = 60_000;
 const device = (name, host = 'fcm.googleapis.com') => ({ endpoint: `https://${host}/fcm/send/${name}`, keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } });
+const codeFor = async (app, people) => (await app.services.invites.create(people)).code;
 async function start(t, options) { const app = await startApp(options); t.after(app.stop); return app; }
 const enable = (app, player, name, host) => app.post('/api/push/subscribe', { subscription: device(name, host) }, { as: player });
 
@@ -19,8 +20,8 @@ async function join(app, id, invite) {
 test('a new person without the invitation only watches, and a member never needs it again', async t => {
     const app = await start(t);
     const admin = await app.addPlayer('Admin', { admin: true });
-    const { code, link } = (await app.get('/api/admin/invite', { as: admin })).json;
-    assert.equal(link, `http://localhost/?invite=${code}`);
+    const { code, places, link } = (await app.post('/api/admin/invites', { places: 2 }, { as: admin })).json.invitation;
+    assert.deepEqual([places, link], [2, `http://localhost/?invite=${code}`]);
     const person = async id => ({ ...(await app.db.get('SELECT * FROM players WHERE auth_id = ?', [`google_${id}`])) });
     const me = async id => (await app.get('/api/me', { as: { auth_id: `google_${id}` } })).json;
     assert.equal(await join(app, '900', 'WRONG234'), '/?error=invite_wrong');
@@ -32,12 +33,8 @@ test('a new person without the invitation only watches, and a member never needs
     assert.equal(await join(app, '900'), '/');
     assert.equal((await me('900')).member, true, 'and it stays');
 
-    const renewed = (await app.post('/api/admin/invite', {}, { as: admin })).json.code;
-    assert.notEqual(renewed, code);
-    assert.equal(await join(app, '901', code), '/?error=invite_wrong');
-    assert.equal(await join(app, '901', renewed), '/');
     const player = await app.addPlayer('Ann');
-    assert.equal((await app.get('/api/admin/invite', { as: player })).status, 403);
+    for (const [method, path] of [['GET', '/api/admin/invites'], ['POST', '/api/admin/invites'], ['POST', '/api/admin/delete-invite']]) assert.equal((await app.call(method, path, { as: player, body: method === 'POST' ? { places: 5 } : undefined })).status, 403);
 });
 
 test('nothing about players and nothing expensive is open to strangers', async t => {
@@ -248,7 +245,7 @@ test('a watcher sees the racing but nothing of the league, and can join with the
     }
     assert.ok(!(await app.get('/api/config', { anonymous: true })).text.includes('\u20b9'), 'the prize is not public');
     assert.equal((await app.post('/api/join', { code: 'NOPE2345' }, { as: zoe })).json.code, 'INVITE_WRONG');
-    assert.equal((await app.post('/api/join', { code: await app.services.invites.current() }, { as: zoe })).status, 200);
+    assert.equal((await app.post('/api/join', { code: await codeFor(app, 1) }, { as: zoe })).status, 200);
     assert.equal((await app.get('/api/season-leaderboard', { as: zoe })).status, 200);
 });
 
@@ -273,7 +270,8 @@ test('there is room for 100 watchers, and always for invited people', async t =>
     assert.equal(await join(app, '900'), '/');
     assert.equal(await join(app, '901'), '/?error=watchers_full');
     assert.equal(await join(app, '900'), '/', 'who is in stays in');
-    const { code, watchers, watcherLimit } = (await app.get('/api/admin/invite', { as: admin })).json;
+    const code = await codeFor(app, 1);
+    const { watchers, watcherLimit } = (await app.get('/api/admin/invites', { as: admin })).json;
     assert.deepEqual([watchers, watcherLimit], [100, 100]);
     assert.equal(await join(app, '901', code), '/');
     const [first] = (await app.get('/api/admin/users', { as: admin })).json.filter(row => !row.member);
@@ -307,7 +305,7 @@ test('who confirms after the lock is not penalized for that race, stands last, a
 test('a code can be checked before signing in, but not guessed', async t => {
     const app = await start(t);
     const check = code => app.post('/api/invite/check', { code }, { anonymous: true });
-    assert.equal((await check(await app.services.invites.current())).status, 200);
+    assert.equal((await check(await codeFor(app, 1))).status, 200);
     for (const code of ['WRONG234', '', null, { a: 1 }]) assert.equal((await check(code)).json.code, 'INVITE_WRONG');
     let last;
     for (let i = 0; i < 31; i += 1) last = await check(`GUESS${i}`);
@@ -387,4 +385,67 @@ test('with equal points the most exact calls win, and only a full tie is shared'
         assert.equal(closed.winner, expected.join(' and '));
         assert.deepEqual((await app.get('/api/seasons', { as: admin })).json[0].winners, expected);
     }
+});
+
+test('a code lets in as many people as it was made for, and tells the administrator about each', async t => {
+    const app = await start(t);
+    const admin = await app.addPlayer('Admin', { admin: true });
+    await enable(app, admin, 'admin');
+    for (const places of [0, -1, 1.5, 'x', 201, undefined]) assert.equal((await app.post('/api/admin/invites', { places }, { as: admin })).json.code, 'INVALID_PLACES');
+    const [two, one] = [await codeFor(app, 2), await codeFor(app, 1)];
+    assert.equal(await join(app, '801', two), '/');
+    assert.equal(await join(app, '801', two), '/', 'opening the link again uses no place');
+    assert.equal(await join(app, '801', one), '/', 'a member uses no place of another code');
+    assert.equal(await join(app, '802', two), '/');
+    assert.equal(await join(app, '803', two), '/?error=invite_full');
+    assert.equal((await app.db.get("SELECT COUNT(*) AS n FROM players WHERE auth_id = 'google_803'")).n, 0);
+    assert.equal((await app.post('/api/invite/check', { code: two }, { anonymous: true })).json.code, 'INVITE_FULL');
+    assert.equal(await join(app, '803', one), '/', 'the other code has its own place');
+    const { invitations } = (await app.get('/api/admin/invites', { as: admin })).json;
+    assert.deepEqual(invitations.map(row => [row.places, row.used, row.people]), [[1, 1, 'Person 803'], [2, 2, 'Person 801, Person 802']]);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.deepEqual(app.world.pushes.map(push => push.title), ['Person 801 joined the league', 'Person 802 joined the league', 'Person 803 joined the league']);
+    assert.match(app.world.pushes[0].body, /^1 of 2 used on code \w+\. /); assert.match(app.world.pushes[1].body, /closed now/);
+});
+
+test('a removed person frees the place but cannot use the same code again, and a deleted code is over', async t => {
+    const app = await start(t);
+    const admin = await app.addPlayer('Admin', { admin: true });
+    const two = await codeFor(app, 2);
+    for (const id of ['801', '802']) assert.equal(await join(app, id, two), '/');
+    const removed = await app.db.get("SELECT id FROM players WHERE auth_id = 'google_802'");
+    await app.post('/api/admin/remove-player', { playerId: removed.id }, { as: admin });
+    assert.equal(await join(app, '802', two), '/?error=invite_wrong');
+    assert.equal(await join(app, '804', two), '/');
+    assert.equal(await join(app, '802', await codeFor(app, 1)), '/', 'a new code lets them back in');
+
+    // A deleted code lets nobody in, and nobody out.
+    const open = await codeFor(app, 5);
+    assert.equal(await join(app, '805', open), '/');
+    const { id } = (await app.get('/api/admin/invites', { as: admin })).json.invitations.find(row => row.code === open);
+    await app.post('/api/admin/delete-invite', { id }, { as: admin });
+    assert.equal(await join(app, '806', open), '/?error=invite_wrong');
+    assert.equal((await app.get('/api/me', { as: { auth_id: 'google_805' } })).json.member, true);
+});
+
+test('the last place goes to one person, also when many ask at the same moment', async t => {
+    const app = await start(t);
+    const people = []; for (let i = 0; i < 10; i += 1) people.push(await app.addPlayer(`W${i}`, { member: false }));
+    const code = await codeFor(app, 3);
+    const answers = await Promise.all(people.map(player => app.post('/api/join', { code }, { as: player })));
+    assert.equal(answers.filter(answer => answer.status === 200).length, 3);
+    assert.ok(answers.filter(answer => answer.status !== 200).every(answer => answer.json.code === 'INVITE_FULL'));
+    assert.equal((await app.db.get('SELECT COUNT(*) AS n FROM players WHERE member = 1')).n, 3);
+});
+
+test('the code from before the update stays valid, for five people', async t => {
+    const app = await start(t);
+    const migration = require('../../src/migrations/007-invitations');
+    await app.db.run('DROP TABLE invitations'); await app.db.run('ALTER TABLE players DROP COLUMN invitation_id');
+    await app.db.run("INSERT INTO f1_meta (key, value) VALUES ('invite_code', 'OLDCODE2')");
+    await app.db.transaction(tx => migration.up(tx));
+    const [row] = await app.services.invites.list();
+    assert.deepEqual([row.code, row.places, row.used], ['OLDCODE2', 5, 0]);
+    assert.equal(await join(app, '801', 'oldcode2'), '/');
+    assert.equal((await app.services.invites.list())[0].used, 1);
 });

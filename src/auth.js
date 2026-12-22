@@ -83,15 +83,22 @@ function createAuth({ config, players, invites, limiter, http = axios, log = con
             }, { timeout: 10_000 });
             const { data: user } = await http.get('https://www.googleapis.com/oauth2/v2/userinfo', { headers: { Authorization: `Bearer ${token.access_token}` }, timeout: 10_000 });
             if (!user.id) throw new Error('Google returned no account id');
-            const invited = await invites.matches(invite);
-            // A wrong code is never ignored: the person expects to join the league.
-            const known = await players.byAuthId(`google_${user.id}`);
-            if (invite && !invited && !(known && players.isMember(known))) return res.redirect('/?error=invite_wrong');
-            const { player, pending, full } = await players.signIn({
-                authId: `google_${user.id}`, name: user.name, email: user.verified_email === false ? null : user.email, invited
-            });
+            const authId = `google_${user.id}`;
+            const known = await players.byAuthId(authId);
+            // Members can open the link again without any effect.
+            const code = known && players.isMember(known) ? null : invite;
+            const invitation = code ? await invites.state(code, authId) : null;
+            // A code that does not work is never ignored: the person expects to join the league.
+            if (code && invitation !== 'open') return res.redirect(`/?error=${invitation === 'full' ? 'invite_full' : 'invite_wrong'}`);
+            const { player, pending, full } = await players.signIn({ authId, name: user.name, email: user.verified_email === false ? null : user.email, invited: Boolean(code) });
             if (full) return res.redirect('/?error=watchers_full');
             if (pending) return res.redirect('/?error=name_pending');
+            if (code) {
+                try { await invites.redeem(code, player); } catch (error) {
+                    if (error.code !== 'INVITE_FULL') throw error;
+                    return res.redirect('/?error=invite_full'); // the last place went to somebody else this very moment
+                }
+            }
             startSession(res, player);
             res.redirect('/');
         } catch (error) {
@@ -111,7 +118,7 @@ function createAuth({ config, players, invites, limiter, http = axios, log = con
             if (!['localhost', '127.0.0.1', '[::1]'].includes(req.hostname)) throw new AppError(404, 'NOT_FOUND', 'Not found.');
             const name = String(req.query.as || 'admin').replace(/[^\w ]/g, '').slice(0, 40) || 'admin';
             const authId = `dev_${name.toLowerCase().replace(/ /g, '_')}`;
-            const { player } = await players.signIn({ authId, name: `Dev ${name}`, email: null, invited: true });
+            const { player } = await players.signIn({ authId, name: `Dev ${name}`, email: null, invited: true, member: true });
             if (name === 'admin') await players.makeAdmin(player.id);
             startSession(res, player);
             res.redirect('/');
