@@ -165,10 +165,12 @@ test('a race that is still not scored after eight hours is a problem', async t =
 
 test('a job reports every failure and the recovery', async () => {
     const seen = [];
+    const awake = setInterval(() => {}, 1000); // the job's own timer lets the process end
     await new Promise(resolve => {
         let runs = 0;
         const stop = repeat('x', async () => { runs += 1; if (runs < 3) throw new Error('no'); }, { everyMs: 5, firstMs: 1, log: quiet, report: (name, error) => { seen.push(error?.message || 'ok'); if (!error) { stop(); resolve(); } } });
     });
+    clearInterval(awake);
     assert.deepEqual(seen, ['no', 'no', 'ok']);
 });
 
