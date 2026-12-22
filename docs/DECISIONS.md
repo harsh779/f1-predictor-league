@@ -90,3 +90,17 @@ source would have discarded all of that for no benefit.
 **Send only what changed.** Free hosting includes 5 GB of outgoing data a month, and every viewer asks for the board every five seconds. The server remembers about a minute of boards and answers with the difference. Rejected: asking less often, because the screen would lag behind the race.
 
 **Do not host at home.** A home computer has no such limit, but it stops after a restart until somebody signs in, and has no public address. Formula 1 accepts home connections, so one can still help in an emergency.
+
+## 2026-12-22: Invitations, notifications, alerts and recordings
+
+**Ask for an invitation only when a player is created.** Nobody who already plays can be locked out by a lost or changed code. Rejected: approving every person by hand.
+
+**Check only the signature of the session for shared data.** Asking the database at every live request would use about 1 GB of the free data a month. A removed player can read the standings until the session ends, after 30 days at most.
+
+**Web Push with keys kept in the database.** It works on Android and iPhone without an app store, and nobody has to handle keys. The keys are in the backups, which are private. Rejected: a notification company, because it would see the players.
+
+**Phone reminders do not depend on Discord**, and each keeps its own record of what was sent.
+
+**Alerts go to administrators, never to the league's channel.** An outage of the whole app can only be seen from outside, so GitHub looks too. Rejected: a monitoring service that needs another account.
+
+**Record the live feed ourselves.** Formula 1's archive refuses access. Most telemetry is left out, sizes are limited and recordings stay out of backups, because outgoing data is limited.

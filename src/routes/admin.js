@@ -3,7 +3,7 @@
 const { Router } = require('express');
 const { AppError } = require('../errors');
 
-module.exports = function adminRoutes({ config, calendar, league, players, scoring, results, backup, discord, requirePlayer, requireAdmin, adminLimiter }) {
+module.exports = function adminRoutes({ config, calendar, league, players, scoring, results, backup, discord, invites, api, requirePlayer, requireAdmin, adminLimiter }) {
     const router = Router();
     const guard = [requirePlayer, requireAdmin, adminLimiter];
     router.use('/admin', ...guard);
@@ -103,11 +103,21 @@ module.exports = function adminRoutes({ config, calendar, league, players, scori
         await players.merge(req.body?.sourceId, req.body?.targetId);
         done(res, 'Players merged.');
     });
+    const inviteAnswer = code => ({ code, link: `${config.appUrl}/?invite=${code}` });
+    router.get('/admin/invite', async (_req, res) => res.json(inviteAnswer(await invites.current())));
+    router.post('/admin/invite', async (_req, res) => done(res, 'New invitation made. The old one no longer works.', inviteAnswer(await invites.renew())));
+
+    router.get('/admin/recordings', async (_req, res) => res.json((await api.read('/recordings', { ttlMs: 30_000 })).value));
+    router.get('/admin/recordings/:session', async (req, res) => {
+        if (!/^[\w-]{1,100}$/.test(req.params.session)) throw new AppError(400, 'INVALID_FILE', 'Invalid recording name.');
+        const file = await api.openFile(`/recordings/${req.params.session}`);
+        res.set({ 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="${req.params.session}.ndjson.gz"` }).send(file);
+    });
     router.get('/admin/link-requests', async (_req, res) => res.json(await players.linkRequests()));
     router.post('/admin/link-requests/:id', async (req, res) => {
         if (typeof req.body?.approve !== 'boolean') throw new AppError(400, 'INVALID_DECISION', 'Choose approve or reject.');
         await players.decideLink(req.params.id, req.body.approve);
-        done(res, req.body.approve ? 'Linked. They can sign in now.' : 'Rejected. They will get their own new player.');
+        done(res, req.body.approve ? 'Linked. They can sign in now.' : 'Rejected. With an invitation they get their own new player.');
     });
 
     const download = (res, name, json) => res.set('Content-Disposition', `attachment; filename="${name}"`).type('json').send(json);

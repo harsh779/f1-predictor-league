@@ -34,7 +34,7 @@ export default {
     root.append(pageHead('Administration', 'Changes here affect every player.'),
       card('Rounds', h('p', { class: 'muted' }, 'Rounds score automatically once results are final. Step in only when one needs you.'),
         h('div', { class: 'button-row' }, action('Score every waiting round', b => run(b, () => post('/api/finalize'), { after: () => { reloadRaces(); reload(); }, done: settled, ask: { title: 'Score every waiting round?', message: 'Scores are calculated for every player and posted to Discord.', confirm: 'Score rounds' } }), 'primary')), races),
-      h('div', { class: 'admin-grid' }, card('Account requests', requests), importPicks(() => { reloadRaces(); reload(); }), backups(), discordTest(), seasonClose()),
+      h('div', { class: 'admin-grid' }, card('Account requests', requests), invitation(), importPicks(() => { reloadRaces(); reload(); }), backups(), recordings(signal), discordTest(), seasonClose()),
       card('Players', players));
     reloadRaces(); reload(); reloadRequests();
   }
@@ -129,6 +129,28 @@ const backups = () => card('Backups', h('p', { class: 'muted' }, 'A full copy of
   action('Download database', b => run(b, () => download('/api/admin/export', 'league-backup.json'), { done: 'Backup downloaded.' })),
   action('Save independent copy', b => run(b, () => post('/api/admin/run-backup'), { done: 'Independent copy saved.' })),
   action('Download independent copy', b => run(b, () => download('/api/admin/download-independent-backup', 'league-independent-backup.json'), { done: 'Backup downloaded.' }))));
+
+function invitation() {
+  const body = h('div');
+  const show = ({ link, code }) => body.replaceChildren(
+    h('p', {}, 'Code: ', h('strong', {}, code)),
+    h('div', { class: 'button-row' },
+      action('Share invitation', async () => {
+        if (navigator.share) return navigator.share({ title: 'F1 Strategy League', text: 'Join our F1 prediction league:', url: link }).catch(() => {});
+        try { await navigator.clipboard.writeText(link); toast('Link copied.', { kind: 'success' }); } catch { toast(link, { seconds: 20 }); }
+      }, 'primary'),
+      action('Make a new code', b => run(b, () => post('/api/admin/invite'), { after: show, ask: { title: 'Make a new invitation?', message: 'The old link stops working at once. Current players are not affected.', confirm: 'Make new code' } }))));
+  get('/api/admin/invite').then(show, error => body.replaceChildren(h('p', { class: 'muted' }, error.message)));
+  return card('Invitation', h('p', { class: 'muted' }, 'New players need this link or code. Current players never do.'), body);
+}
+
+function recordings(signal) {
+  const body = h('div');
+  load(body, signal, () => get('/api/admin/recordings', { signal }), ({ recordings: rows }) => rows.length ? h('ul', { class: 'feed' }, rows.map(r => h('li', { class: 'feed-item feed-row' },
+    h('span', {}, r.session.replaceAll('_', ' '), h('small', { class: 'muted' }, ` ${Math.max(1, Math.round(r.bytes / 1024))} KB`)),
+    action('Download', b => run(b, () => download(`/api/admin/recordings/${encodeURIComponent(r.session)}`, `${r.session}.ndjson.gz`), { done: 'Recording downloaded.' }))))) : h('p', { class: 'muted' }, 'Nothing recorded yet. The next session is recorded automatically.'), { rows: 2 });
+  return card('Session recordings', h('p', { class: 'muted' }, 'What Formula 1 really sent, for finding faults and for tests.'), body);
+}
 
 const discordTest = () => card('Discord', h('p', { class: 'muted' }, 'Reminders and scores are posted to the league\u2019s Discord channel. Send a test after changing the webhook.'), h('div', { class: 'button-row' },
   action('Send test message', b => run(b, () => post('/api/admin/test-discord'), { ask: { title: 'Send a test message?', message: 'Everyone in the Discord channel will see it.', confirm: 'Send message' } }))));

@@ -1,0 +1,50 @@
+# Looks at the live app from outside. When it is down, or reports a problem with itself, an issue
+# is opened once and this run fails once, so GitHub tells the owner. The issue closes by itself.
+name: Monitor
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions:
+  issues: write
+  actions: write
+concurrency: monitor
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      APP: https://f1-predictor-league.onrender.com
+    steps:
+      - name: Look at the app
+        id: look
+        run: |
+          problem=
+          for attempt in 1 2 3; do
+            problem=
+            code=$(curl -s -m 60 -o answer.json -w '%{http_code}' "$APP/api/health") || code=000
+            [ "$code" = 200 ] && break
+            if [ "$code" = 503 ] && jq -e .problems answer.json > /dev/null 2>&1; then problem=$(jq -r '.problems | join(", ")' answer.json); else problem="no answer (HTTP $code)"; fi
+            sleep 45
+          done
+          echo "problem=$problem" >> "$GITHUB_OUTPUT"
+          echo "Result: ${problem:-everything works}"
+      - name: Tell the owner
+        env:
+          PROBLEM: ${{ steps.look.outputs.problem }}
+        run: |
+          title='The live app needs attention'
+          issue=$(gh issue list --state open --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          if [ -z "$PROBLEM" ]; then
+            if [ -n "$issue" ]; then gh issue close "$issue" --comment 'The app works again.'; fi
+            exit 0
+          fi
+          if [ -n "$issue" ]; then echo "Already reported in issue $issue"; exit 0; fi
+          gh issue create --title "$title" --assignee "$GITHUB_REPOSITORY_OWNER" --body "Reported problem: $PROBLEM. What each one means: docs/OPERATIONS.md, When something breaks. This issue closes by itself."
+          exit 1
+      - name: Keep this schedule active
+        # GitHub pauses schedules of public repositories after 60 days without activity.
+        if: always()
+        run: gh api -X PUT "repos/$GH_REPO/actions/workflows/monitor.yml/enable" --silent || true

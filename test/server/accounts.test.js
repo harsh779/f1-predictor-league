@@ -4,10 +4,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { startApp, PICKS } = require('./helpers');
 
-async function signIn(app, user, { tamper } = {}) {
+async function signIn(app, user, { tamper, invite } = {}) {
     app.world.google = user;
-    const start = await app.get('/auth/google');
-    const cookie = start.headers.getSetCookie()[0].split(';')[0];
+    const code = invite ?? await app.services.invites.current();
+    const start = await app.get(`/auth/google${code ? `?invite=${code}` : ''}`);
+    const cookie = start.headers.getSetCookie().map(value => value.split(';')[0]).filter(value => !value.endsWith('=')).join('; ');
     const state = tamper || new URL(start.headers.get('location')).searchParams.get('state');
     const back = await app.get(`/auth/google/callback?code=abc&state=${state}`, { cookie });
     const session = back.headers.getSetCookie().find(value => value.startsWith('f1_session=ey'))?.split(';')[0];

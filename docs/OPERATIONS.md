@@ -30,6 +30,44 @@ address in Admin, then approve or reject. A rejected person gets a separate new 
 
 **A score must be corrected by hand.** Use Adjust score. The reason is visible to players.
 
+## New players
+
+A new person needs the invitation from **Admin, Invitation**: a link, or the code in it. Current players never need it.
+Make a new code if the link reached the wrong people. That ends the old link and changes nothing for players.
+
+## Notifications
+
+Players turn them on in **More**, for each device. A reminder comes one day and one hour before the lock, only without submitted picks.
+
+| Device | What is needed |
+|---|---|
+| Android | Chrome, Samsung Internet or Firefox. Installing the app is optional |
+| iPhone, iPad | The installed app: Share, Add to Home Screen, then open it from there |
+| Computer | Any current browser |
+
+Send a test in **More** shows whether a device receives them. Some Android phones delay notifications to save battery: allow the browser or the app to run in the background.
+
+## When something breaks
+
+Administrators with notifications on get a message when a problem starts and when it is solved. Turn them on in More.
+From outside, GitHub looks at the app every 15 minutes, sometimes later (`.github/workflows/monitor.yml`). It opens an issue and GitHub emails the owner.
+`/api/health` shows the current problems:
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `no answer` | The app is down | Render, Logs. Check Billing: free hours or data may be used up |
+| `live-data` | A session is on, but Formula 1 sends nothing | Wait 10 minutes: the session may be cancelled. Then see PRODUCTION.md, If Formula 1 refuses this host |
+| `data-service` | The built-in F1 data service does not answer | It restarts by itself. If it stays, restart the app in Render |
+| `scoring-...` | A race is not scored eight hours after its start | Admin shows the reason. Enter results if needed |
+| `job-...` | A background task keeps failing | Render, Logs, search for `[JOB]` |
+| `checks-stopped` | The app no longer checks itself | Restart it in Render |
+
+## Session recordings
+
+The app records what Formula 1 sends in each session and keeps the newest twelve. After the first weekend, download one in Admin and run it
+through the code of f1-live-api: `node tools/replay.js <file>`. It fails if any message cannot be processed.
+Recordings are not part of backups.
+
 ## Close a season
 
 1. Settle every race: score it or dismiss it.

@@ -27,6 +27,10 @@ The other settings hold secrets. `.env.example` explains each one. The build com
 Render gives the workspace 750 free hours a month. The app is always awake and uses up to 744. Any other free service in the same
 workspace can use up the rest, and then Render stops all of them, the league included, until the next month.
 
+## Monitoring
+
+`/api/health` is checked from GitHub every 15 minutes. See OPERATIONS.md, When something breaks.
+
 ## Free data
 
 Render's free plan includes 5 GB of outgoing data a month. Without a payment card, Render stops the services when it is used up.

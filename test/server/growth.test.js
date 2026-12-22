@@ -1,0 +1,187 @@
+'use strict';
+
+/** Invitations, private data, notifications, and alerts about the app itself. */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { startApp, quiet, PICKS, HOUR, DAY } = require('./helpers');
+const { createPhoneReminders, repeat } = require('../../src/jobs');
+
+const MINUTE = 60_000;
+const device = (name, host = 'fcm.googleapis.com') => ({ endpoint: `https://${host}/fcm/send/${name}`, keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } });
+async function start(t, options) { const app = await startApp(options); t.after(app.stop); return app; }
+const enable = (app, player, name, host) => app.post('/api/push/subscribe', { subscription: device(name, host) }, { as: player });
+
+async function join(app, id, invite) {
+    app.world.google = { id, name: `Person ${id}`, email: `${id}@example.test` };
+    const begin = await app.get(`/auth/google${invite ? `?invite=${invite}` : ''}`, { anonymous: true });
+    const cookie = begin.headers.getSetCookie().map(value => value.split(';')[0]).filter(value => !value.endsWith('=')).join('; ');
+    const back = await app.get(`/auth/google/callback?code=x&state=${new URL(begin.headers.get('location')).searchParams.get('state')}`, { cookie });
+    return back.headers.get('location');
+}
+
+test('a new person needs the invitation, and a player never needs it again', async t => {
+    const app = await start(t);
+    const admin = await app.addPlayer('Admin', { admin: true });
+    const { code, link } = (await app.get('/api/admin/invite', { as: admin })).json;
+    assert.equal(link, `http://localhost/?invite=${code}`);
+    assert.equal(await join(app, '900'), '/?error=invite_needed');
+    assert.equal(await join(app, '900', 'WRONG234'), '/?error=invite_wrong');
+    assert.equal((await app.db.get("SELECT COUNT(*) AS n FROM players WHERE auth_id = 'google_900'")).n, 0);
+    assert.equal(await join(app, '900', code.toLowerCase()), '/');
+    assert.equal(await join(app, '900'), '/', 'known players sign in without it');
+
+    const renewed = (await app.post('/api/admin/invite', {}, { as: admin })).json.code;
+    assert.notEqual(renewed, code);
+    assert.equal(await join(app, '901', code), '/?error=invite_wrong');
+    assert.equal(await join(app, '901', renewed), '/');
+    const player = await app.addPlayer('Ann');
+    assert.equal((await app.get('/api/admin/invite', { as: player })).status, 403);
+});
+
+test('nothing about players and nothing expensive is open to strangers', async t => {
+    const app = await start(t);
+    const ann = await app.addPlayer('Ann');
+    for (const path of ['/api/season-leaderboard', `/api/players/${ann.id}/scores`, '/api/seasons', '/api/calendar', '/api/live/board', '/api/live/telemetry/stream/1', '/api/live/radio-audio?path=x', '/api/predictions', '/api/push/key', '/api/admin/users']) {
+        const { status, json } = await app.get(path, { anonymous: true });
+        assert.deepEqual([path, status, json.code], [path, 401, 'AUTH_REQUIRED']);
+    }
+    for (const path of ['/api/config', '/api/next-race', '/api/health', '/healthz', '/', '/privacy.html']) assert.equal((await app.get(path, { anonymous: true })).status, 200, path);
+});
+
+test('only real push services are accepted, and a device follows who signed in last', async t => {
+    const app = await start(t);
+    const [ann, bob] = [await app.addPlayer('Ann'), await app.addPlayer('Bob')];
+    for (const endpoint of ['http://fcm.googleapis.com/x', 'https://evil.test/x', 'https://googleapis.com.evil.test/x', 'https://127.0.0.1/x', 'https://fcm.googleapis.com:8443/x', 'nonsense']) {
+        assert.equal((await app.post('/api/push/subscribe', { subscription: { ...device('x'), endpoint } }, { as: ann })).json.code, 'INVALID_SUBSCRIPTION', endpoint);
+    }
+    for (const host of ['fcm.googleapis.com', 'web.push.apple.com', 'updates.push.services.mozilla.com', 'wns2-db3p.notify.windows.com']) assert.equal((await enable(app, ann, 'one', host)).status, 200, host);
+    assert.equal((await enable(app, bob, 'one')).status, 200);
+    assert.equal((await app.services.push.devicesOf(ann.id)).length, 3);
+    assert.equal((await app.post('/api/push/test', { endpoint: device('one').endpoint }, { as: ann })).json.code, 'PUSH_FAILED', 'nobody can notify the device of another player');
+    assert.equal((await app.post('/api/push/test', { endpoint: device('one').endpoint }, { as: bob })).status, 200);
+    assert.equal(app.world.pushes.at(-1).title, 'It works');
+    await app.post('/api/push/unsubscribe', { endpoint: device('one').endpoint }, { as: ann });
+    assert.equal((await app.services.push.devicesOf(bob.id)).length, 1);
+    await app.post('/api/push/unsubscribe', { endpoint: device('one').endpoint }, { as: bob });
+    assert.equal((await app.services.push.devicesOf(bob.id)).length, 0);
+    for (let i = 0; i < 12; i += 1) { app.world.now += 1000; await enable(app, bob, `many-${i}`); }
+    assert.equal((await app.services.push.devicesOf(bob.id)).length, 10);
+    assert.equal((await app.get('/api/push/key', { as: bob })).json.key, await app.services.push.publicKey());
+});
+
+test('phones are reminded one day and one hour before the lock, only without submitted picks, and without Discord', async t => {
+    const app = await start(t);
+    const [ann, bob] = [await app.addPlayer('Ann'), await app.addPlayer('Bob')];
+    await enable(app, ann, 'ann'); await enable(app, ann, 'ann-laptop'); await enable(app, bob, 'bob');
+    const check = createPhoneReminders(app.services);
+    const lock = (await app.get('/api/next-race')).json.lockTime;
+    const at = hours => { app.world.now = Date.parse(lock) - hours * HOUR; };
+    at(30); await check();
+    assert.equal(app.world.pushes.length, 0);
+    at(20); await check(); await check();
+    assert.deepEqual(app.world.pushes.map(push => push.endpoint.split('/').at(-1)).sort(), ['ann', 'ann-laptop', 'bob']);
+    assert.equal(app.world.pushes[0].url, '/#/predict');
+    await app.post('/predict', PICKS, { as: ann });
+    await app.post('/api/draft-picks', { p1: PICKS.p1 }, { as: bob });
+    app.world.pushes.length = 0;
+    at(0.9); app.world.pushStatus = 503;
+    await assert.rejects(check(), /no reminder was accepted/);
+    app.world.pushStatus = null; await check(); await check();
+    assert.deepEqual(app.world.pushes.map(push => [push.endpoint.split('/').at(-1), push.options.urgency]), [['bob', 'high']]);
+    assert.ok(app.world.pushes[0].options.TTL <= 0.9 * 3600, 'a late phone does not get a reminder after the lock');
+    at(-0.1); await check();
+    assert.equal(app.world.pushes.length, 1);
+});
+
+test('a device that is gone is forgotten, others still get the message', async t => {
+    const app = await start(t);
+    const ann = await app.addPlayer('Ann');
+    await enable(app, ann, 'old'); await enable(app, ann, 'new');
+    app.world.pushStatus = target => (target.endpoint.endsWith('old') ? 410 : null);
+    assert.deepEqual(await app.services.push.sendTo(await app.services.push.devicesOf(ann.id), { title: 'x' }), { sent: 1, gone: 1, failed: 0 });
+    assert.deepEqual((await app.services.push.devicesOf(ann.id)).map(row => row.endpoint), [device('new').endpoint]);
+});
+
+test('merging players moves their devices', async t => {
+    const app = await start(t);
+    const [old, real] = [await app.addPlayer('Old'), await app.addPlayer('Real')];
+    await enable(app, old, 'phone');
+    await app.services.players.merge(old.id, real.id);
+    assert.equal((await app.services.push.devicesOf(real.id)).length, 1);
+});
+
+test('administrators hear once that something broke and once that it is solved', async t => {
+    const app = await start(t);
+    const [admin, ann] = [await app.addPlayer('Admin', { admin: true }), await app.addPlayer('Ann')];
+    await enable(app, admin, 'admin'); await enable(app, ann, 'ann');
+    const { health } = app.services;
+    app.world.status = { live: true, connected: true, session: {}, last_update: new Date(app.world.now).toISOString() };
+    const minute = async () => { app.world.now += MINUTE; await health.watch(); };
+    await minute();
+    assert.deepEqual((await app.get('/api/health', { anonymous: true })).json.problems, []);
+
+    for (let i = 0; i < 2; i += 1) health.report('independent backup', new Error('no space'));
+    await minute(); await minute();
+    assert.deepEqual(app.world.pushes.map(push => [push.endpoint.split('/').at(-1), push.title]), [['admin', 'League app: needs attention']]);
+    const answer = await app.get('/api/health', { anonymous: true });
+    assert.deepEqual([answer.status, answer.json.problems], [503, ['job-independent-backup']]);
+    assert.doesNotMatch(answer.text, /no space/);
+    health.report('independent backup', null); await minute(); await minute();
+    assert.deepEqual(app.world.pushes.map(push => push.title), ['League app: needs attention', 'League app: solved']);
+
+    app.world.pushes.length = 0; app.world.down = true;
+    for (let i = 0; i < 5; i += 1) await minute();
+    assert.equal(app.world.pushes.length, 1);
+    assert.match(app.world.pushes[0].body, /does not answer/);
+    app.world.now += 11 * MINUTE;
+    assert.ok((await app.get('/api/health', { anonymous: true })).json.problems.includes('checks-stopped'));
+});
+
+test('silence from Formula 1 is a problem only while a session is on', async t => {
+    const app = await start(t);
+    const { health } = app.services;
+    const codes = async () => (await health.check()).map(problem => problem.code);
+    const fp1 = Date.parse(app.world.calendar[0].sessions.fp1);
+    const feed = (connected, age) => { app.world.status = { connected, session: {}, last_update: new Date(app.world.now - age).toISOString() }; };
+    app.world.now = fp1 - DAY; feed(true, 5 * DAY); assert.deepEqual(await codes(), []);
+    app.world.now = fp1 + 10 * MINUTE; feed(true, 5000); assert.deepEqual(await codes(), []);
+    app.world.now += MINUTE; feed(true, 6 * MINUTE); assert.deepEqual(await codes(), ['live-data']);
+    app.world.now += MINUTE; feed(false, 5000); assert.deepEqual(await codes(), ['live-data']);
+    app.world.now = fp1 + 50 * MINUTE; feed(true, 20 * MINUTE); assert.deepEqual(await codes(), []);
+});
+
+test('a race that is still not scored after eight hours is a problem', async t => {
+    const app = await start(t);
+    const { health } = app.services;
+    const race = Date.parse(app.world.calendar[0].sessions.race);
+    const codes = async () => (await health.check()).map(problem => problem.code);
+    app.world.now = race + 3 * HOUR; await health.reportScoring([{ round: 1, status: 'failed', waiting: true }]);
+    assert.deepEqual(await codes(), []);
+    app.world.now = race + 9 * HOUR; await health.reportScoring([{ round: 1, status: 'failed', waiting: true }]);
+    assert.deepEqual(await codes(), ['scoring-race-1']);
+    await health.reportScoring([]);
+    assert.deepEqual(await codes(), []);
+});
+
+test('a job reports every failure and the recovery', async () => {
+    const seen = [];
+    await new Promise(resolve => {
+        let runs = 0;
+        const stop = repeat('x', async () => { runs += 1; if (runs < 3) throw new Error('no'); }, { everyMs: 5, firstMs: 1, log: quiet, report: (name, error) => { seen.push(error?.message || 'ok'); if (!error) { stop(); resolve(); } } });
+    });
+    assert.deepEqual(seen, ['no', 'no', 'ok']);
+});
+
+test('administrators can download a recording, and backups leave recordings out', async t => {
+    const app = await start(t);
+    const admin = await app.addPlayer('Admin', { admin: true });
+    app.world.routes['/recordings'] = { recordings: [{ session: '2027-03-12_X', parts: 1, bytes: 3 }] };
+    app.world.routes['/recordings/2027-03-12_X'] = Buffer.from('abc');
+    assert.equal((await app.get('/api/admin/recordings', { as: admin })).json.recordings.length, 1);
+    assert.equal((await app.get('/api/admin/recordings/2027-03-12_X', { as: admin })).text, 'abc');
+    assert.equal((await app.get('/api/admin/recordings/other', { as: admin })).status, 404);
+    assert.equal((await app.get('/api/admin/recordings/..%2Fstatus', { as: admin })).status, 400);
+    await app.db.run('CREATE TABLE f1_recordings (session TEXT, part INTEGER, payload BLOB)');
+    const { tables } = await app.services.backup.exportAll();
+    assert.ok(tables.players && tables.push_subscriptions && !tables.f1_recordings);
+});

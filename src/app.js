@@ -10,6 +10,9 @@ const { createCalendar } = require('./calendar');
 const { createResults } = require('./results');
 const { createDiscord } = require('./discord');
 const { createPlayers } = require('./players');
+const { createInvites } = require('./invites');
+const { createPush } = require('./push');
+const { createHealth } = require('./health');
 const { createLeague } = require('./league');
 const { createScoring } = require('./scoring');
 const { createBackup } = require('./backup');
@@ -24,7 +27,7 @@ const CSP = [
 ].join('; ');
 
 /** Wire every part together. Tests pass their own clock and HTTP client. */
-function createServices({ config, db, backupDb = null, now = Date.now, http, log = console }) {
+function createServices({ config, db, backupDb = null, now = Date.now, http, sendPush, log = console }) {
     const { season, seasonData } = config;
     const backup = createBackup({ db, backupDb, log });
     const onChange = source => backup.schedule(source);
@@ -36,7 +39,10 @@ function createServices({ config, db, backupDb = null, now = Date.now, http, log
     const league = createLeague({ db, calendar, players, season, seasonData, now, onChange });
     const scoring = createScoring({ db, calendar, results, league, discord, season, now, onChange, log });
     const live = createLive({ api, calendar, careers, http, now });
-    return { config, db, api, calendar, results, discord, players, league, scoring, backup, live, now, log, http };
+    const push = createPush({ db, config, players, send: sendPush, log, now });
+    const health = createHealth({ db, api, calendar, push, now, log });
+    const invites = createInvites({ db });
+    return { config, season, db, api, calendar, results, discord, players, invites, push, health, league, scoring, backup, live, now, log, http };
 }
 
 function createApp(services) {
@@ -54,7 +60,7 @@ function createApp(services) {
     const auth = createAuth({ ...services, limiter: limit(20) });
     const context = {
         heavyLimiter: limit(30),
-        ...services, requirePlayer: auth.requirePlayer, requireAdmin: auth.requireAdmin,
+        ...services, requireSession: auth.requireSession, requirePlayer: auth.requirePlayer, requireAdmin: auth.requireAdmin,
         writeLimiter: limit(60, true), adminLimiter: limit(60, true), streamLimiter: limit(60)
     };
 

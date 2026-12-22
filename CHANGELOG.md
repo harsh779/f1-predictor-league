@@ -9,15 +9,21 @@ session that introduced the practice and back-fills that day's commits.
 ## Unreleased
 
 ### Added
+- New players need an invitation link or code. Current players do not.
+- Reminders as notifications on Android, iPhone and computers, for players who have not submitted.
+- Administrators get a notification when something breaks, and GitHub checks the app from outside.
+- The raw feed of each session is recorded, to test with real data.
 - Admin can send a test message to Discord.
 - A privacy page, open without signing in.
 - The page before signing in explains the game, so that Google can show the name of the app at sign-in.
 
 ### Changed
+- Standings, calendar and live data need a sign-in.
 - Live screens receive only the values that changed, and answers are compressed. One viewer uses about 1.1 MB an hour.
 - A backup after a change waits ten minutes, so that many changes make one backup.
 
 ### Fixed
+- A Discord reminder for a race would not have been repeated in the next season.
 - The pit stops panel always said "No stops yet".
 - About 50 people on one internet address, such as a mobile network, were refused live data. The limit is now 125.
 

@@ -2,6 +2,7 @@
 
 /** Runs both real services against the Formula 1 simulator, with a clock the test controls. */
 const assert = require('node:assert/strict');
+const jwt = require('jsonwebtoken');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -74,7 +75,10 @@ async function createWorld(t, { season, calendar, slug, truth }) {
         try { json = JSON.parse(text); } catch { /* page */ }
         return { status: response.status, json, cookie: response.headers.getSetCookie?.()[0]?.split(';')[0] };
     };
-    const app = (method, target, options) => request(`http://127.0.0.1:${PORTS.app}`, method, target, options);
+    const open = (method, target, options) => request(`http://127.0.0.1:${PORTS.app}`, method, target, options);
+    // Somebody who is signed in. No expiry, because the clock jumps by months.
+    const anyone = `f1_session=${jwt.sign({ auth_id: 'dev_visitor' }, 'weekend')}`;
+    const app = (method, target, options) => open(method, target, { cookie: anyone, ...options });
     const api = target => request(`http://127.0.0.1:${PORTS.api}`, 'GET', target, { headers: { 'x-api-key': 'weekend-key' } }).then(response => response.json);
     async function until(what, check, ms = 20_000) {
         const end = Date.now() + ms;
@@ -85,7 +89,7 @@ async function createWorld(t, { season, calendar, slug, truth }) {
         }
         throw new Error(`Timed out waiting for ${what}. Last: ${JSON.stringify(last)}\nAPI log:\n${logs.api.slice(-1500)}\nApp log:\n${logs.app.slice(-1500)}`);
     }
-    const signIn = async name => (await app('GET', `/auth/local-dev?as=${encodeURIComponent(name)}`)).cookie;
+    const signIn = async name => (await open('GET', `/auth/local-dev?as=${encodeURIComponent(name)}`)).cookie;
     const stored = async name => (await api(`/results/race/${slug}`)).sessions.find(item => item.meta.session_name === name);
     const apiConnected = () => until('the live feed', async () => (await api('/status')).connected && sim.sockets.size === 1);
     const scoreMessages = () => messages.filter(text => text.startsWith(`**Scores: ${weekend.name}`));
