@@ -61,7 +61,7 @@ function createCalendar({ api, db, season, now = Date.now, log = console }) {
 
     async function load() {
         try {
-            const { value } = await api.read('/calendar', { ttlMs: 60_000, staleMs: 24 * HOUR });
+            const { value } = await api.read('/calendar', { ttlMs: 60_000, backgroundMs: 24 * HOUR, staleMs: 24 * HOUR });
             const races = (Array.isArray(value) ? value : []).map(normalizeRace).sort((a, b) => a.round - b.round);
             const problem = calendarProblem(races, season);
             if (problem) throw new Error(`Calendar rejected: ${problem}`);
@@ -89,9 +89,9 @@ function createCalendar({ api, db, season, now = Date.now, log = console }) {
     return {
         load,
         current,
-        isLocked(race) {
+        isLocked(race, at = now()) {
             const lock = lockOf(race);
-            return !lock || now() >= lock.lockTime.getTime();
+            return !lock || at >= lock.lockTime.getTime();
         },
         async bySlug(slug) {
             return (await load()).find(race => race.slug === slug) || null;

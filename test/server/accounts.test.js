@@ -74,7 +74,11 @@ test('the development login does not exist unless it is enabled', async t => {
     const app = await startApp();
     t.after(app.stop);
     assert.equal((await app.get('/auth/local-dev')).status !== 302, true);
-    assert.throws(() => require('../../src/config').loadConfig({ APP_URL: 'https://league.example', F1_TIMING_API: 'https://api.example' }), /JWT_SECRET/);
-    const config = require('../../src/config').loadConfig({ APP_URL: 'https://league.example', F1_TIMING_API: 'https://api.example', JWT_SECRET: 'x', ENABLE_LOCAL_AUTH: '1' });
+    const { loadConfig } = require('../../src/config');
+    const production = { APP_URL: 'https://league.example', F1_TIMING_API: 'https://api.example', JWT_SECRET: 'x', TURSO_DATABASE_URL: 'libsql://db.example', ENABLE_LOCAL_AUTH: '1' };
+    for (const name of ['JWT_SECRET', 'F1_TIMING_API', 'TURSO_DATABASE_URL']) {
+        assert.throws(() => loadConfig({ ...production, [name]: '' }), new RegExp(name));
+    }
+    const config = loadConfig(production);
     assert.equal(config.devLogin, false);
 });

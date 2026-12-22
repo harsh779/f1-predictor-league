@@ -3,11 +3,12 @@
 const { AppError } = require('./errors');
 const { cleanPicks, validatePicks, normalizeName, normalizeTeam, RULES } = require('./rules');
 const { lockOf, raceStart } = require('./calendar');
+const { withDistinctName } = require('./players');
 
 /** Picks, drafts, champion picks and standings for one season. */
 function createLeague({ db, calendar, players, season, seasonData, now = Date.now, onChange = () => {} }) {
     const timestamp = () => new Date(now()).toISOString();
-    const join = (executor, playerId) => executor.run('INSERT INTO entrants (season, player_id, joined_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', [season, playerId, timestamp()]);
+    const joinStatement = playerId => ({ sql: 'INSERT INTO entrants (season, player_id, joined_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', args: [season, playerId, timestamp()] });
 
     function checked(raw, race) {
         const picks = cleanPicks(raw);
@@ -16,21 +17,28 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
         return picks;
     }
 
-    async function writePicks(tx, race, playerId, picks, source) {
+    /** The statements that store one submission. Sent as one batch, so nobody waits for anybody's round trips. */
+    function pickStatements(race, playerId, picks, source) {
         const at = timestamp();
         const text = JSON.stringify(picks);
-        await tx.run(`INSERT INTO predictions (season, race_slug, player_id, round, picks, submitted_at) VALUES (?, ?, ?, ?, ?, ?)
+        return [
+            {
+                sql: `INSERT INTO predictions (season, race_slug, player_id, round, picks, submitted_at) VALUES (?, ?, ?, ?, ?, ?)
                       ON CONFLICT (season, race_slug, player_id) DO UPDATE SET round = excluded.round, picks = excluded.picks, submitted_at = excluded.submitted_at`,
-        [season, race.slug, playerId, race.round, text, at]);
-        await tx.run('INSERT INTO prediction_log (season, race_slug, player_id, round, picks, source, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [season, race.slug, playerId, race.round, text, source, at]);
-        await join(tx, playerId);
+                args: [season, race.slug, playerId, race.round, text, at]
+            },
+            {
+                sql: 'INSERT INTO prediction_log (season, race_slug, player_id, round, picks, source, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                args: [season, race.slug, playerId, race.round, text, source, at]
+            },
+            joinStatement(playerId)
+        ];
     }
 
-    async function openRace() {
+    async function openRace(at = now()) {
         const { race, seasonComplete } = await calendar.current();
         if (seasonComplete) throw new AppError(403, 'SEASON_COMPLETE', `The ${season} season is over.`);
-        if (calendar.isLocked(race)) throw new AppError(403, 'PICKS_LOCKED', `Picks for ${race.name} are locked.`);
+        if (calendar.isLocked(race, at)) throw new AppError(403, 'PICKS_LOCKED', `Picks for ${race.name} are locked.`);
         return race;
     }
 
@@ -40,19 +48,18 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
         }
         const prepared = submissions.map((submission, index) => {
             try {
-                return { submission, picks: checked(submission, race) };
+                return { picks: checked(submission, race) };
             } catch (error) {
                 throw new AppError(400, 'INVALID_IMPORT', `Entry ${index + 1} (${submission?.user_name || submission?.player_id || 'no name'}): ${error.message}`);
             }
         });
-        return db.transaction(async tx => {
+        const playerIds = await players.resolveForImport(submissions);
+        await db.batch([
             // Replaced picks stay in prediction_log.
-            if (replace) await tx.run('DELETE FROM predictions WHERE season = ? AND race_slug = ?', [season, race.slug]);
-            for (const { submission, picks } of prepared) {
-                await writePicks(tx, race, await players.resolveForImport(tx, submission), picks, source);
-            }
-            return prepared.length;
-        });
+            ...(replace ? [{ sql: 'DELETE FROM predictions WHERE season = ? AND race_slug = ?', args: [season, race.slug] }] : []),
+            ...prepared.flatMap(({ picks }, index) => pickStatements(race, playerIds[index], picks, source))
+        ]);
+        return prepared.length;
     }
 
     const readPicks = row => ({ ...JSON.parse(row.picks), submitted_at: row.submitted_at });
@@ -60,13 +67,11 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
     return {
         openRace,
 
-        async submit(playerId, raw) {
-            const race = await openRace();
+        async submit(playerId, raw, receivedAt) {
+            const race = await openRace(receivedAt);
             const picks = checked(raw, race);
-            await db.transaction(async tx => {
-                await writePicks(tx, race, playerId, picks, 'player-submit');
-                await tx.run('DELETE FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', [season, race.slug, playerId]);
-            });
+            await db.batch([...pickStatements(race, playerId, picks, 'player-submit'),
+                { sql: 'DELETE FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', args: [season, race.slug, playerId] }]);
             onChange('prediction-submit');
         },
 
@@ -105,7 +110,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             const rows = await db.all(`SELECT p.player_id, pl.name AS user_name, p.picks, p.submitted_at, p.round
                                        FROM predictions p JOIN players pl ON pl.id = p.player_id
                                        WHERE p.season = ? AND p.race_slug = ? ORDER BY pl.name COLLATE NOCASE`, [season, race.slug]);
-            return rows.map(row => ({ player_id: row.player_id, user_name: row.user_name, round: row.round, race_name: race.name, ...readPicks(row) }));
+            return rows.map(row => ({ ...row, name: row.user_name })).map(withDistinctName).map(row => ({ player_id: row.player_id, user_name: row.name, round: row.round, race_name: race.name, ...readPicks(row) }));
         },
 
         async seasonPicks(playerId) {
@@ -117,18 +122,16 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             };
         },
 
-        async saveSeasonPicks(playerId, { season_driver: driver, season_constructor: constructor } = {}) {
+        async saveSeasonPicks(playerId, { season_driver: driver, season_constructor: constructor } = {}, receivedAt = now()) {
             const lock = await calendar.seasonLock();
-            if (!lock || now() >= lock.lockTime.getTime()) throw new AppError(403, 'SEASON_PICKS_LOCKED', 'Champion picks are locked for this season.');
+            if (!lock || receivedAt >= lock.lockTime.getTime()) throw new AppError(403, 'SEASON_PICKS_LOCKED', 'Champion picks are locked for this season.');
             const team = seasonData.teams.find(item => normalizeTeam(item.name) === normalizeTeam(constructor));
             const name = seasonData.teams.flatMap(item => item.drivers).find(item => normalizeName(item.name) === normalizeName(driver))?.name;
             if (!team || !name) throw new AppError(400, 'INVALID_PICKS', 'Choose a driver and a constructor from this season\'s grid.');
-            await db.transaction(async tx => {
-                await tx.run(`INSERT INTO season_picks (season, player_id, driver, constructor, saved_at) VALUES (?, ?, ?, ?, ?)
-                              ON CONFLICT (season, player_id) DO UPDATE SET driver = excluded.driver, constructor = excluded.constructor, saved_at = excluded.saved_at`,
-                [season, playerId, name, team.name, timestamp()]);
-                await join(tx, playerId);
-            });
+            // Champion picks alone do not enter anyone into the races. The first race pick does.
+            await db.run(`INSERT INTO season_picks (season, player_id, driver, constructor, saved_at) VALUES (?, ?, ?, ?, ?)
+                          ON CONFLICT (season, player_id) DO UPDATE SET driver = excluded.driver, constructor = excluded.constructor, saved_at = excluded.saved_at`,
+            [season, playerId, name, team.name, timestamp()]);
             onChange('season-picks');
         },
 
@@ -138,7 +141,14 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             LEFT JOIN score_entries s ON s.player_id = p.id AND s.season = e.season
             LEFT JOIN season_picks sp ON sp.player_id = p.id AND sp.season = e.season
             WHERE e.season = ? GROUP BY p.id ORDER BY total_score DESC, p.name COLLATE NOCASE`, [forSeason])
-            .then(rows => rows.map(row => ({ ...row, is_vip: Boolean(row.is_vip) }))),
+            .then(rows => rows.map(withDistinctName).map(row => ({ ...row, is_vip: Boolean(row.is_vip) }))),
+
+        /** Standings as players may see them: champion picks stay secret until they lock. */
+        async publicStandings(forSeason = season) {
+            const [rows, lock] = await Promise.all([this.standings(forSeason), forSeason === season ? calendar.seasonLock().catch(() => null) : null]);
+            const open = forSeason === season && (!lock || now() < lock.lockTime.getTime());
+            return open ? rows.map(row => ({ ...row, season_driver: null, season_constructor: null })) : rows;
+        },
 
         scoresOf: (playerId, forSeason = season) => db.all(`SELECT kind, round, race_name, score, note FROM score_entries
             WHERE season = ? AND player_id = ? ORDER BY COALESCE(round, 999), id`, [forSeason, Number(playerId) || 0]),

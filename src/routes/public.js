@@ -15,9 +15,17 @@ const driverNumber = req => {
     return req.params.number;
 };
 
-module.exports = function publicRoutes({ config, api, calendar, league, live, streamLimiter, now = Date.now }) {
+module.exports = function publicRoutes({ config, api, calendar, league, live, streamLimiter, heavyLimiter, now = Date.now }) {
     const router = Router();
     const relay = (path, options) => async (_req, res) => res.json((await api.read(path, options)).value);
+
+    const resultList = () => api.read(`/results?season=${config.season}`, { ttlMs: MINUTE });
+
+    /** Only listed results are requested, so made-up names never reach the data service. */
+    async function requireKnownFile(file) {
+        const { value } = await resultList();
+        if (!Array.isArray(value) || !value.some(item => item.filename === file)) throw new AppError(404, 'NOT_FOUND', 'That result does not exist.');
+    }
 
     router.get('/config', async (_req, res) => {
         const status = await league.overview().then(overview => overview.status, () => null);
@@ -40,7 +48,7 @@ module.exports = function publicRoutes({ config, api, calendar, league, live, st
 
     router.get('/calendar', async (_req, res) => res.json(await calendar.load()));
     router.get('/seasons', async (_req, res) => res.json(await league.seasons()));
-    router.get('/season-leaderboard', async (req, res) => res.json(await league.standings(seasonParam(req, config.season))));
+    router.get('/season-leaderboard', async (req, res) => res.json(await league.publicStandings(seasonParam(req, config.season))));
     router.get('/players/:id/scores', async (req, res) => res.json(await league.scoresOf(req.params.id, seasonParam(req, config.season))));
 
     for (const table of ['drivers', 'constructors']) {
@@ -70,10 +78,12 @@ module.exports = function publicRoutes({ config, api, calendar, league, live, st
     router.get('/live/results', relay(`/results?season=${config.season}`, { ttlMs: MINUTE }));
     router.get('/live/results/:file', async (req, res) => {
         if (!RESULT_FILE.test(req.params.file)) throw new AppError(400, 'INVALID_FILE', 'Invalid result name.');
+        await requireKnownFile(req.params.file);
         await relay(`/results/${req.params.file}`, { ttlMs: 5 * MINUTE })(req, res);
     });
-    router.get('/live/telemetry/archive/:file/:number', async (req, res) => {
+    router.get('/live/telemetry/archive/:file/:number', heavyLimiter, async (req, res) => {
         if (!RESULT_FILE.test(req.params.file)) throw new AppError(400, 'INVALID_FILE', 'Invalid result name.');
+        await requireKnownFile(req.params.file);
         // Large answers are not kept in memory here. The data service caches them.
         res.json(await api.readFresh(`/telemetry/archive/${req.params.file}/${driverNumber(req)}`, 60_000));
     });

@@ -35,6 +35,8 @@ function loadConfig(env = process.env) {
     const production = env.NODE_ENV === 'production' || appUrl.startsWith('https://');
     if (production && !env.JWT_SECRET) throw new Error('JWT_SECRET must be set in production');
     if (production && !env.F1_TIMING_API) throw new Error('F1_TIMING_API must be set in production');
+    // Without this, picks would go to a local file that disappears at the next deploy.
+    if (production && !env.TURSO_DATABASE_URL) throw new Error('TURSO_DATABASE_URL must be set in production');
     if (Boolean(env.TURSO_BACKUP_DATABASE_URL) !== Boolean(env.TURSO_BACKUP_AUTH_TOKEN)) {
         throw new Error('Set both TURSO_BACKUP_DATABASE_URL and TURSO_BACKUP_AUTH_TOKEN, or neither');
     }

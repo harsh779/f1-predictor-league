@@ -27,7 +27,7 @@ function createServices({ config, db, backupDb = null, now = Date.now, http, log
     const { season, seasonData } = config;
     const backup = createBackup({ db, backupDb, log });
     const onChange = source => backup.schedule(source);
-    const api = createTimingApi(config.timingApi, { http });
+    const api = createTimingApi(config.timingApi, { http, now });
     const calendar = createCalendar({ api, db, season, now, log });
     const results = createResults({ api, db, season, seasonData, now });
     const discord = createDiscord({ webhook: config.discordWebhook, http, log });
@@ -51,6 +51,7 @@ function createApp(services) {
     });
     const auth = createAuth({ ...services, limiter: limit(20) });
     const context = {
+        heavyLimiter: limit(30),
         ...services, requirePlayer: auth.requirePlayer, requireAdmin: auth.requireAdmin,
         writeLimiter: limit(60, true), adminLimiter: limit(60, true), streamLimiter: limit(60)
     };
@@ -70,6 +71,9 @@ function createApp(services) {
     // Files revalidate on every load, so a deploy is picked up at once and unchanged files cost nothing.
     app.use(express.static(PUBLIC, { setHeaders: res => res.set('Cache-Control', 'no-cache') }));
 
+    // A pick counts from the moment it arrived, not from when slower checks finished.
+    app.use((req, _res, next) => { req.receivedAt = services.now(); next(); });
+    app.use(['/api', '/predict'], limit(600));
     app.use(['/api', '/predict', '/auth'], (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
     app.use(express.json({ limit: '1mb' }));
     app.use('/auth', auth.router);

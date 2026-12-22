@@ -15,7 +15,8 @@ Open **Admin**. Each race shows one status:
 | Completed | Scored | Use Re-score if the stewards changed the result later |
 | Pending | Finished, waiting for the next check | Wait, or press Score |
 | Failed | A result was missing, incomplete or for another race. The reason is shown | The app keeps trying. If the data will not come, use Enter result, then Score |
-| Skipped | Nobody submitted picks, or it was dismissed | Nothing |
+| Skipped | Nobody submitted picks | Nothing. If you import picks later, it is scored |
+| Dismissed | You decided it does not count | Nothing |
 | Needs review | Not scored by the 2026 app | Score it or dismiss it |
 
 **A new Google account has the same name as an imported player.** The person sees "waiting for approval". Compare the email

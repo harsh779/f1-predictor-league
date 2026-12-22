@@ -41,10 +41,10 @@ export default {
 };
 
 const settled = result => {
-  const problems = (result.results || []).filter(r => !['completed', 'skipped'].includes(r.status));
+  const problems = (result.results || []).filter(r => !['completed', 'skipped', 'dismissed'].includes(r.status));
   return problems.length ? problems.map(r => `Round ${r.round}: ${r.message}`).join(' ') : result.message || 'Done.';
 };
-const STATUS = { open: ['Open', 'green'], locked: ['Locked', 'gold'], pending: ['Waiting to score', 'gold'], completed: ['Scored', ''], skipped: ['Not counted', ''], failed: ['Failed', 'red'], needs_review: ['Needs you', 'red'] };
+const STATUS = { open: ['Open', 'green'], locked: ['Locked', 'gold'], pending: ['Waiting to score', 'gold'], completed: ['Scored', ''], skipped: ['No picks', ''], dismissed: ['Not counted', ''], failed: ['Failed', 'red'], needs_review: ['Needs you', 'red'] };
 
 function raceList(rows, after) {
   if (!rows.length) return emptyState('No rounds yet');
@@ -58,8 +58,8 @@ function raceList(rows, after) {
       action('Score again', b => run(b, () => post('/api/rescore', { round: r.round }), { done: res => res.message || 'Scored again.', after: res => { after(); showChanges(r, res.changes); }, ask: { title: `Score round ${r.round} again?`, message: 'Totals change only if the result or the scoring changed.', confirm: 'Score again' } })),
       action('Resend to Discord', b => run(b, () => post('/api/resend-discord', { round: r.round }), { done: 'Sent to Discord.' })), enter()];
     return [
-      action('Score', b => run(b, () => post('/api/finalize', { round: r.round }), { done: settled, after, ask: { title: `Score round ${r.round}, ${r.name}?`, message: 'Scores are calculated for every player and posted to Discord.', confirm: 'Score round' } }), r.status === 'skipped' ? 'secondary' : 'primary'),
-      r.status !== 'skipped' && action('Do not count', b => run(b, () => post('/api/admin/dismiss-race', { round: r.round }), { done: 'Round marked as not counting.', after, ask: { title: `Leave out round ${r.round}, ${r.name}?`, message: r.picks > 0 ? `${r.picks} submitted picks will not earn points. You can still score the round later.` : 'Nobody gains or loses points for this round. You can still score it later.', confirm: 'Do not count', danger: r.picks > 0 } })),
+      action('Score', b => run(b, () => post('/api/finalize', { round: r.round }), { done: settled, after, ask: { title: `Score round ${r.round}, ${r.name}?`, message: 'Scores are calculated for every player and posted to Discord.', confirm: 'Score round' } }), ['skipped', 'dismissed'].includes(r.status) ? 'secondary' : 'primary'),
+      r.status !== 'dismissed' && action('Do not count', b => run(b, () => post('/api/admin/dismiss-race', { round: r.round }), { done: 'Round marked as not counting.', after, ask: { title: `Leave out round ${r.round}, ${r.name}?`, message: r.picks > 0 ? `${r.picks} submitted picks will not earn points. You can still score the round later.` : 'Nobody gains or loses points for this round. You can still score it later.', confirm: 'Do not count', danger: r.picks > 0 } })),
       enter()];
   };
   const table = list => h('div', { class: 'table-wrap' }, h('table', { class: 'table table-races' },

@@ -4,6 +4,8 @@ const { AppError } = require('./errors');
 const { normalizeName, normalizeTeam, validateClassification } = require('./rules');
 const { raceStart, RACE_WINDOW_MS } = require('./calendar');
 
+const FINAL = new Set(['Finalised', 'Ends']);
+
 function findSession(sessions, name) {
     return sessions.find(session => normalizeName(session.meta?.session_name) === name) || null;
 }
@@ -54,6 +56,11 @@ function createResults({ api, db, season, seasonData, now = Date.now }) {
             throw new AppError(502, 'WRONG_RACE', `The F1 data service answered with a different race for ${race.name}.`);
         }
         const sessions = weekend.sessions || [];
+        for (const name of ['race', ...(race.hasSprint ? ['sprint'] : [])]) {
+            // Results saved before the data service recorded a status carry none. They are only used long after the race.
+            const status = findSession(sessions, name)?.meta?.session_status;
+            if (status && !FINAL.has(status)) throw new AppError(409, 'RESULT_NOT_FINAL', `${race.name}: the ${name} result is not final yet (${status}).`);
+        }
         return {
             race: classification(findSession(sessions, 'race'), findSession(sessions, 'qualifying')),
             sprint: classification(findSession(sessions, 'sprint'), findSession(sessions, 'sprint qualifying'))

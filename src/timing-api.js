@@ -7,8 +7,8 @@ const { createSharedCache } = require('./shared-cache');
 const HOUR = 60 * 60 * 1000;
 
 /** The only client for f1-live-api. Every read goes through the shared cache. */
-function createTimingApi({ url, key }, { http = axios } = {}) {
-    const cache = createSharedCache();
+function createTimingApi({ url, key }, { http = axios, now } = {}) {
+    const cache = createSharedCache({ now });
     const headers = key ? { 'x-api-key': key } : {};
 
     async function fetchJson(path, timeout = 10_000) {
@@ -25,7 +25,7 @@ function createTimingApi({ url, key }, { http = axios } = {}) {
 
     return {
         /** Cached read: returns { value, stale, at }. */
-        read: (path, { ttlMs, staleMs = HOUR, timeout } = { ttlMs: 30_000 }) => cache.get(path, { ttlMs, staleMs }, () => fetchJson(path, timeout)),
+        read: (path, { ttlMs, staleMs = HOUR, backgroundMs, timeout } = { ttlMs: 30_000 }) => cache.get(path, { ttlMs, staleMs, backgroundMs }, () => fetchJson(path, timeout)),
         /** Uncached read for scoring decisions, which must never use an old answer. */
         readFresh: fetchJson,
         openStream: (path, signal) => http.get(url + path, {

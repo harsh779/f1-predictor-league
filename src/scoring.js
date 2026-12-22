@@ -14,12 +14,33 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
 
     const setStatus = (executor, race, status, detail = null) => executor.run(`
         INSERT INTO finalizations (season, race_slug, round, status, updated_at, detail) VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT (season, race_slug) DO UPDATE SET round = excluded.round, status = excluded.status, updated_at = excluded.updated_at, detail = excluded.detail`,
-    [season, race.slug, race.round, status, timestamp(), detail]);
+        ON CONFLICT (season, race_slug) DO UPDATE SET round = excluded.round, status = excluded.status, updated_at = excluded.updated_at, detail = excluded.detail
+        WHERE finalizations.status != 'completed' AND (? OR finalizations.status NOT IN ('dismissed', 'needs_review'))`,
+    [season, race.slug, race.round, status, timestamp(), detail, status === 'completed' || status === 'dismissed' ? 1 : 0]);
+
+    async function requireOpenSeason(executor = db) {
+        const row = await executor.get('SELECT status FROM seasons WHERE season = ?', [season]);
+        if (row?.status === 'closed') throw new AppError(409, 'SEASON_CLOSED', `The ${season} season is closed. Its scores are final.`);
+    }
+
+    function requireStarted(race) {
+        if (raceStart(race) > now()) throw new AppError(409, 'RACE_NOT_FINISHED', `${race.name} has not started yet.`);
+    }
+
+    // One settlement per race at a time inside this process. The database guards against a second process.
+    const queues = new Map();
+    function inTurn(race, work) {
+        const turn = (queues.get(race.slug) || Promise.resolve()).then(work, work);
+        queues.set(race.slug, turn);
+        const clear = () => { if (queues.get(race.slug) === turn) queues.delete(race.slug); };
+        turn.then(clear, clear);
+        return turn;
+    }
 
     /** Compute and store every score of one race in a single transaction. */
     async function writeScores(race, outcome) {
         return db.transaction(async tx => {
+            await requireOpenSeason(tx);
             if ((await statusOf(race, tx))?.status === 'completed') throw new AppError(409, 'ALREADY_SCORED', `${race.name} is already scored.`);
             const picks = await tx.all('SELECT player_id, picks FROM predictions WHERE season = ? AND race_slug = ?', [season, race.slug]);
             if (!picks.length) throw new AppError(409, 'NO_PICKS', `Nobody submitted picks for ${race.name}.`);
@@ -56,32 +77,36 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
         });
     }
 
-    async function finalizeRace(race) {
-        const count = await db.get('SELECT COUNT(*) AS total FROM predictions WHERE season = ? AND race_slug = ?', [season, race.slug]);
-        const status = (await statusOf(race))?.status;
-        if (status === 'completed') throw new AppError(409, 'ALREADY_SCORED', `${race.name} is already scored.`);
-        if (!count.total) {
-            // A race an administrator must look at stays on their list.
-            if (status !== 'needs_review') await setStatus(db, race, 'skipped', 'Nobody submitted picks');
-            return { status: status === 'needs_review' ? status : 'skipped', message: `Nobody submitted picks for ${race.name}.` };
+    const finalizeRace = race => inTurn(race, async () => {
+        requireStarted(race);
+        await requireOpenSeason();
+        const [row, picks] = await Promise.all([statusOf(race), db.get('SELECT COUNT(*) AS total FROM predictions WHERE season = ? AND race_slug = ?', [season, race.slug])]);
+        if (row?.status === 'completed') throw new AppError(409, 'ALREADY_SCORED', `${race.name} is already scored.`);
+        if (!picks.total) {
+            await setStatus(db, race, 'skipped', 'Nobody submitted picks');
+            return { status: 'skipped', message: `Nobody submitted picks for ${race.name}.` };
         }
         try {
-            const outcome = buildOutcome(await results.forScoring(race));
-            await writeScores(race, outcome);
+            await writeScores(race, buildOutcome(await results.forScoring(race)));
         } catch (error) {
-            if (error.code !== 'ALREADY_SCORED' && status !== 'needs_review') await setStatus(db, race, 'failed', error.message.slice(0, 500));
+            // Never replaces "completed": another server may have scored the race meanwhile.
+            await setStatus(db, race, 'failed', String(error.message).slice(0, 500)).catch(() => {});
             throw error;
         }
         onChange('race-scored');
         await announce(race).catch(error => log.warn(`[SCORING] ${race.name} was scored but not announced: ${error.message}`));
         return { status: 'completed', message: `${race.name} is scored.` };
-    }
+    });
 
     /** Every race that has started and still needs a score, not only the latest one. */
     async function pendingRaces() {
-        const [races, rows] = await Promise.all([calendar.load(), db.all('SELECT race_slug, status FROM finalizations WHERE season = ?', [season])]);
-        const status = new Map(rows.map(row => [row.race_slug, row.status]));
-        return races.filter(race => raceStart(race) < now() && (!status.has(race.slug) || status.get(race.slug) === 'failed'));
+        const [races, rows] = await Promise.all([calendar.load(), db.all(`
+            SELECT f.race_slug, f.status, EXISTS (SELECT 1 FROM predictions p WHERE p.season = f.season AND p.race_slug = f.race_slug) AS has_picks
+            FROM finalizations f WHERE f.season = ?`, [season])]);
+        const known = new Map(rows.map(row => [row.race_slug, row]));
+        // A race skipped for lack of picks comes back when picks are imported.
+        const waiting = row => !row || row.status === 'failed' || (row.status === 'skipped' && row.has_picks);
+        return races.filter(race => raceStart(race) < now() && waiting(known.get(race.slug)));
     }
 
     async function settle(races) {
@@ -97,7 +122,8 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
     }
 
     /** Recalculate a scored race from its stored picks. Imported scores have no picks and never change. */
-    async function rescore(race) {
+    const rescore = race => inTurn(race, async () => {
+        await requireOpenSeason();
         if ((await statusOf(race))?.status !== 'completed') throw new AppError(409, 'NOT_SCORED', `${race.name} has not been scored yet.`);
         const outcome = buildOutcome(await results.refresh(race));
         const changes = await db.transaction(async tx => {
@@ -116,7 +142,7 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
             await announce(race, 'Corrected scores');
         }
         return changes;
-    }
+    });
 
     async function announce(race, title = 'Scores') {
         const result = await results.forScoring(race);
@@ -145,7 +171,7 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
         if (!driver || !team) throw new AppError(400, 'INVALID_CHAMPION', 'Choose both champions from this season\'s grid.');
         const { seasonComplete, races } = await calendar.current();
         if (!seasonComplete) throw new AppError(409, 'SEASON_ACTIVE', 'The season is not over yet.');
-        const open = await db.all("SELECT race_slug, status FROM finalizations WHERE season = ? AND status IN ('completed', 'skipped')", [season]);
+        const open = await db.all("SELECT race_slug, status FROM finalizations WHERE season = ? AND status IN ('completed', 'skipped', 'dismissed')", [season]);
         const settled = new Set(open.map(row => row.race_slug));
         const waiting = races.filter(race => !settled.has(race.slug));
         if (waiting.length) throw new AppError(409, 'RACES_UNSETTLED', `Score or dismiss these races first: ${waiting.map(race => race.name).join(', ')}.`);
@@ -154,7 +180,7 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
             const { rowsAffected } = await tx.run("UPDATE seasons SET status = 'closed', driver_champion = ?, constructor_champion = ?, closed_at = ? WHERE season = ? AND status = 'open'",
                 [driver, team, timestamp(), season]);
             if (!rowsAffected) throw new AppError(409, 'SEASON_CLOSED', `The ${season} season is already closed.`);
-            const picks = await tx.all('SELECT player_id, driver, constructor FROM season_picks WHERE season = ?', [season]);
+            const picks = await tx.all('SELECT sp.player_id, sp.driver, sp.constructor FROM season_picks sp JOIN entrants e ON e.season = sp.season AND e.player_id = sp.player_id WHERE sp.season = ?', [season]);
             const award = (playerId, kind, score, note) => ({
                 sql: 'INSERT INTO score_entries (season, player_id, kind, score, note, created_at) VALUES (?, ?, ?, ?, ?, ?)',
                 args: [season, playerId, kind, score, note, timestamp()]
@@ -172,14 +198,15 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
     }
 
     return {
-        finalizeRace, settle, pendingRaces, rescore, announce, closeSeason,
+        requireStarted, finalizeRace, settle, pendingRaces, rescore, announce, closeSeason,
 
         /** Decide that a race will not count. */
-        async dismiss(race) {
-            if ((await statusOf(race))?.status === 'completed') throw new AppError(409, 'ALREADY_SCORED', `${race.name} is already scored.`);
-            if (raceStart(race) > now()) throw new AppError(409, 'RACE_NOT_FINISHED', `${race.name} has not started yet.`);
-            await setStatus(db, race, 'skipped', 'Dismissed by an administrator');
-        },
+        dismiss: race => inTurn(race, async () => {
+            requireStarted(race);
+            await requireOpenSeason();
+            const { rowsAffected } = await setStatus(db, race, 'dismissed', 'Dismissed by an administrator');
+            if (!rowsAffected) throw new AppError(409, 'ALREADY_SCORED', `${race.name} is already scored.`);
+        }),
 
         async adjust(playerId, points, reason) {
             const value = Number(points);
@@ -187,6 +214,7 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
             if (!Number.isInteger(value) || !value || Math.abs(value) > 1000) throw new AppError(400, 'INVALID_ADJUSTMENT', 'Points must be a whole number between -1000 and 1000, not 0.');
             if (!note) throw new AppError(400, 'INVALID_ADJUSTMENT', 'Give a reason. Players can see it.');
             await db.transaction(async tx => {
+                await requireOpenSeason(tx);
                 await tx.run('INSERT INTO entrants (season, player_id, joined_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', [season, playerId, timestamp()]);
                 await tx.run("INSERT INTO score_entries (season, player_id, kind, score, note, created_at) VALUES (?, ?, 'adjustment', ?, ?, ?)", [season, playerId, value, note, timestamp()]);
             });

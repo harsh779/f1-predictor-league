@@ -12,6 +12,7 @@
 const { cleanPicks } = require('../rules');
 
 const LEGACY_SEASON = 2026;
+const LEGACY_MARK = 'legacy_converted_state';
 const TABLES = [
     `CREATE TABLE players (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -102,7 +103,7 @@ const TABLES = [
         season INTEGER NOT NULL,
         race_slug TEXT NOT NULL,
         round INTEGER NOT NULL,
-        status TEXT NOT NULL CHECK (status IN ('completed', 'skipped', 'failed', 'needs_review')),
+        status TEXT NOT NULL CHECK (status IN ('completed', 'skipped', 'dismissed', 'failed', 'needs_review')),
         updated_at TEXT NOT NULL,
         detail TEXT,
         PRIMARY KEY (season, race_slug)
@@ -191,10 +192,11 @@ async function up(tx) {
         const joiner = saved.penalty === 'new joiner';
         const kind = joiner ? 'new_joiner' : saved.penalty === 'no submission' ? 'no_submission' : saved.p1 ? 'prediction' : 'imported';
         const slug = joiner ? null : slugFor(row.race_name, round);
+        // The old app filed the late joiner penalty under the round before the first race.
         if (!joiner) scoredRounds.set(slug, round);
         add(`INSERT INTO score_entries (season, player_id, kind, round, race_slug, race_name, score, picks, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [LEGACY_SEASON, playerId, kind, round, slug, joiner ? null : row.race_name, row.score,
+            [LEGACY_SEASON, playerId, kind, joiner ? round + 1 : round, slug, joiner ? null : row.race_name, row.score,
                 kind === 'prediction' ? JSON.stringify(cleanPicks(saved)) : null, row.scored_at || now]);
         ledger.set(playerId, (ledger.get(playerId) || 0) + row.score);
     }
@@ -240,8 +242,29 @@ async function up(tx) {
     });
 
     // One request: a remote database limits how long a transaction may stay open.
+    add('INSERT INTO f1_meta (key, value) VALUES (?, ?)', [LEGACY_MARK, await legacyFingerprint(tx)]);
     await tx.batch(statements);
     return `${drivers.length} players, ${ledger.size} with scores, ${adjustments} adjustments, ${recovered.size} unscored picks recovered, ${review} races need review`;
 }
 
-module.exports = { id: '001-season-model', up };
+/** Identifies the content of the old tables that players and scoring write to. */
+async function legacyFingerprint(db) {
+    const parts = [];
+    for (const table of ['f1_round_history', 'f1_prediction_archive', 'f1_predictions_v4', 'f1_drivers']) {
+        if (!await db.get("SELECT 1 AS yes FROM sqlite_master WHERE type = 'table' AND name = ?", [table])) continue;
+        const total = table === 'f1_drivers' ? 'COALESCE(SUM(total_score), 0)' : '0';
+        const row = await db.get(`SELECT COUNT(*) AS rows_, COALESCE(MAX(id), 0) AS last, ${total} AS total FROM ${table}`);
+        parts.push(`${table}:${row.rows_}:${row.last}:${row.total}`);
+    }
+    return parts.join(' ');
+}
+
+/** The old app kept running, or was brought back, after its data was converted: those writes would be lost. */
+async function verify(db) {
+    const mark = await db.get('SELECT value FROM f1_meta WHERE key = ?', [LEGACY_MARK]);
+    if (mark && mark.value !== await legacyFingerprint(db)) {
+        throw new Error('The version 8 app wrote data after this database was converted. See "Go back" in docs/DEPLOYMENT.md.');
+    }
+}
+
+module.exports = { id: '001-season-model', up, verify };

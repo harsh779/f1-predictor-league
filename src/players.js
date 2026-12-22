@@ -5,6 +5,12 @@ const { normalizeName } = require('./rules');
 
 const PLAYER = 'SELECT id, name, auth_id, email, is_admin, is_vip FROM players';
 
+/** People may share a name. Wherever that happens, show the player number too. */
+function withDistinctName(row, _index, rows) {
+    const same = rows.filter(other => normalizeName(other.name) === normalizeName(row.name)).length > 1;
+    return same ? { ...row, name: `${row.name} #${row.id ?? row.player_id}` } : row;
+}
+
 /** Player identity. A player is their id; the name is only a label. */
 function createPlayers({ db, config, now = () => new Date().toISOString() }) {
     const byAuthId = authId => (authId ? db.get(`${PLAYER} WHERE auth_id = ?`, [authId]) : null);
@@ -71,7 +77,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
                                          COALESCE((SELECT SUM(score) FROM score_entries s WHERE s.player_id = p.id AND s.season = ?), 0) AS total_score
                                   FROM players p LEFT JOIN entrants e ON e.player_id = p.id AND e.season = ?
                                   ORDER BY p.name COLLATE NOCASE`, [season, season]))
-                .map(row => ({ ...row, is_vip: Boolean(row.is_vip), linked: Boolean(row.linked), entered: Boolean(row.entered) }));
+                .map(withDistinctName).map(row => ({ ...row, is_vip: Boolean(row.is_vip), linked: Boolean(row.linked), entered: Boolean(row.entered) }));
         },
 
         async setVip(id, vip) {
@@ -79,18 +85,32 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
             await db.run('UPDATE players SET is_vip = ? WHERE id = ?', [vip ? 1 : 0, id]);
         },
 
-        /** Find an imported submission's player, or add an unlinked one. */
-        async resolveForImport(tx, submission) {
-            if (submission.player_id) {
-                const player = await tx.get(`${PLAYER} WHERE id = ?`, [Number(submission.player_id) || 0]);
-                if (!player) throw new AppError(400, 'INVALID_IMPORT', `No player has id ${submission.player_id}.`);
-                return player.id;
-            }
-            const name = String(submission.user_name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
-            if (!name) throw new AppError(400, 'INVALID_IMPORT', 'Every submission needs a user_name or player_id.');
-            const matches = (await tx.all(PLAYER)).filter(player => normalizeName(player.name) === normalizeName(name));
-            if (matches.length > 1) throw new AppError(400, 'INVALID_IMPORT', `More than one player is called "${name}". Use player_id.`);
-            return matches[0]?.id || create({ name }, tx);
+        /** Find the player of every imported submission, adding unlinked players for new names. */
+        async resolveForImport(submissions) {
+            const existing = await db.all(PLAYER);
+            const ids = new Set(existing.map(player => player.id));
+            const byName = new Map();
+            existing.forEach(player => byName.set(normalizeName(player.name), [...(byName.get(normalizeName(player.name)) || []), player.id]));
+            const added = new Map();
+            const wanted = submissions.map(submission => {
+                if (submission.player_id) {
+                    const id = Number(submission.player_id);
+                    if (!ids.has(id)) throw new AppError(400, 'INVALID_IMPORT', `No player has id ${submission.player_id}.`);
+                    return { id };
+                }
+                const name = String(submission.user_name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+                if (!name) throw new AppError(400, 'INVALID_IMPORT', 'Every submission needs a user_name or player_id.');
+                const matches = byName.get(normalizeName(name)) || [];
+                if (matches.length > 1) throw new AppError(400, 'INVALID_IMPORT', `More than one player is called "${name}". Use player_id.`);
+                if (!matches.length && !added.has(normalizeName(name))) added.set(normalizeName(name), name);
+                return { id: matches[0], key: normalizeName(name) };
+            });
+            const keys = [...added.keys()];
+            const created = await db.batch(keys.map(key => ({ sql: 'INSERT INTO players (name, created_at) VALUES (?, ?)', args: [added.get(key), now()] })));
+            const newIds = new Map(keys.map((key, index) => [key, Number(created[index].lastInsertRowid)]));
+            const resolved = wanted.map(item => item.id || newIds.get(item.key));
+            if (new Set(resolved).size !== resolved.length) throw new AppError(400, 'INVALID_IMPORT', 'The same player appears twice.');
+            return resolved;
         },
 
         /** Move everything from a duplicate onto the real player, then remove the duplicate. */
@@ -109,6 +129,10 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
             await dropPenalties(source, target);
             await tx.run("DELETE FROM score_entries WHERE player_id = ? AND kind IN ('new_joiner', 'driver_champion', 'constructor_champion')", [source]);
             await tx.run('UPDATE score_entries SET player_id = ? WHERE player_id = ?', [target, source]);
+            // Someone who already raced before their "late joiner" penalty was never a late joiner.
+            await tx.run(`DELETE FROM score_entries WHERE player_id = ? AND kind = 'new_joiner' AND EXISTS (SELECT 1 FROM score_entries earlier
+                WHERE earlier.player_id = score_entries.player_id AND earlier.season = score_entries.season
+                  AND earlier.kind IN ('prediction', 'imported', 'no_submission') AND earlier.round < score_entries.round)`, [target]);
             await tx.run('UPDATE prediction_log SET player_id = ? WHERE player_id = ?', [target, source]);
             for (const table of ['predictions', 'drafts', 'season_picks', 'entrants']) {
                 await tx.run(`UPDATE OR IGNORE ${table} SET player_id = ? WHERE player_id = ?`, [target, source]);
@@ -122,4 +146,4 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
     };
 }
 
-module.exports = { createPlayers };
+module.exports = { createPlayers, withDistinctName };

@@ -18,6 +18,7 @@ async function migrate(db, log = console) {
             log.log(`[DB] Applied ${migration.id}: ${summary}`);
         });
     }
+    for (const migration of MIGRATIONS) await migration.verify?.(db);
 }
 
 module.exports = { migrate };

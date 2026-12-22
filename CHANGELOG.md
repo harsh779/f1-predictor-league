@@ -29,6 +29,11 @@ A rebuild of the server around permanent identities, one score ledger and refuse
 
 ### Changed
 - The same driver may be used for more than one wildcard, as the published rules allowed.
+- Both Sprint wildcards are required on a Sprint weekend. A Sprint car that stopped counts as last, as in a race.
+- Players join a season with their first race pick. Someone who joined in 2026 is not penalized in 2027 until they play.
+- Champion picks are hidden until they lock. A closed season cannot be changed.
+- Two people may share a name. Their player numbers are shown when they do.
+- Production does not start without `TURSO_DATABASE_URL`, or when version 8 wrote data after the conversion.
 - Administrators can no longer set or reset a total. They add an adjustment that players can see.
 - The live wind speed is converted from metres per second. A forecast no longer shows an estimated track temperature.
 

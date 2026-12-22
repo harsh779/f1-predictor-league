@@ -52,6 +52,7 @@ module.exports = function adminRoutes({ config, calendar, league, players, scori
     });
     router.post('/admin/manual-finalize', async (req, res) => {
         const race = await raceFrom(req.body);
+        scoring.requireStarted(race);
         const before = (await scoring.overview()).find(item => item.slug === race.slug);
         if (before.status === 'completed') throw new AppError(409, 'ALREADY_SCORED', `${race.name} is already scored.`);
         await league.importForRace(race, req.body.submissions, 'admin-manual-finalize');

@@ -22,7 +22,8 @@ Keep secrets only in the hosting service's settings.
 1. Merge to `staging`. CI must be green.
 2. Check the test environment: sign in, submit picks, open every screen, score a race in Admin.
 3. Download a full backup from production.
-4. Deploy f1-live-api to production, then the app. The app needs the data service's version 4 or later.
+4. Stop the old app before the new one starts, so that no pick is written to the old tables after the conversion.
+   Do this outside a race weekend. Then deploy f1-live-api to production, then the app. The app needs the data service's version 4 or later.
 5. Check `/healthz`, the standings and Admin.
 
 The first start of version 9 converts the 2026 database once, in a single transaction. If anything is unexpected, nothing is
@@ -32,3 +33,7 @@ changed and the app stops with the reason.
 
 The version 8 tables are not modified. Deploying the previous release makes the app work as before.
 Picks and scores saved by version 9 are not visible to version 8.
+
+If version 8 then writes anything, version 9 refuses to start on that database, because those writes were never converted.
+To go forward again, download a full backup from version 8, restore it into a new empty database with
+`scripts/restore-backup.js` and point version 9 at that database.

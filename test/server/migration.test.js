@@ -71,6 +71,13 @@ test('migrating twice, or on a new database, is safe', async t => {
     assert.equal((await empty.get('SELECT COUNT(*) AS n FROM players')).n, 0, 'issue 37: no invented people or corrections');
 });
 
+test('data written by the old app after conversion stops the start instead of being lost', async t => {
+    const db = database(t);
+    await restoreBackup(db, structuredClone(legacy), quiet);
+    await db.run("UPDATE f1_drivers SET total_score = total_score + 1 WHERE id = 3");
+    await assert.rejects(migrate(db, quiet), /version 8 app wrote data/);
+});
+
 test('a failed migration leaves the database unchanged', async t => {
     const db = database(t);
     const broken = structuredClone(legacy);
