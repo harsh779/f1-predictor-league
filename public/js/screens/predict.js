@@ -1,6 +1,6 @@
 import { h, fill, icon } from '../dom.js';
-import { getSaved, post } from '../api.js';
-import { driverByName, nextRace, state, teamByName } from '../state.js';
+import { getSaved, post, remember } from '../api.js';
+import { driverByName, myPicks, nextRace, state, teamByName } from '../state.js';
 import { dateTime, shortRace, time } from '../format.js';
 import { countdownView, emptyState, linkButton, load, pageHead, segments, teamBar, busy } from '../ui.js';
 import { openPicker } from '../picker.js';
@@ -33,8 +33,7 @@ export default {
     const reload = () => load(body, signal, async () => {
       const race = await nextRace(signal);
       if (race.status === 'season_complete') return { race };
-      const [submitted, draft] = await Promise.all([getSaved('/api/my-prediction', { signal }), getSaved('/api/draft-picks', { signal })]);
-      return { race, submitted, draft };
+      return { race, ...await myPicks(race, signal) };
     }, data => view(data, signal, reload), { rows: 8 });
     reload();
     load(champions, signal, () => getSaved('/api/season-picks', { signal }), data => {
@@ -45,25 +44,26 @@ export default {
   }
 };
 
-function view({ race, submitted, draft }, signal, reload) {
+function view({ race, submitted, draft, unknown }, signal, reload) {
   if (race.status === 'season_complete') return emptyState(`The ${race.season} season is complete`, 'Picks open again when the next season starts.', linkButton('#/standings', 'Final standings'));
-  if (race.status === 'locked') return lockedView(race, submitted);
-  return formView(race, submitted, draft, signal, reload);
+  if (race.status === 'locked') return lockedView(race, submitted, unknown);
+  return formView(race, { submitted, draft, unknown }, signal, reload);
 }
 
-function lockedView(race, submitted) {
+function lockedView(race, submitted, unknown) {
   return [
     pageHead(shortRace(race.name), `Round ${race.round}. Picks locked ${dateTime(race.lockTime)}.`, linkButton('#/picks', 'See everyone\u2019s picks')),
     submitted ? h('div', { class: 'pick-groups' }, GROUPS.map(g => h('section', { class: ['card', g.fields.length > 4 && 'card-wide'] }, h('h2', { class: 'card-title' }, g.title),
       h('dl', { class: 'pick-list' }, inPlay(g, race.hasSprint).map(([id, label, code]) => h('div', {},
         h('dt', {}, h('span', { class: 'code' }, code), label), h('dd', {}, submitted[id] || 'No pick')))))))
+      : unknown ? emptyState('We could not check your picks', 'The server did not answer. Your submitted picks are safe there. Reload when you are online.')
       : emptyState('You did not submit picks for this round', missedRoundText(state.config.rules))
   ];
 }
 
-function formView(race, submitted, draft, signal, reload) {
+function formView(race, { submitted, draft, unknown }, signal, reload) {
   const ids = requiredFields(race.hasSprint);
-  const localKey = `league:draft:${state.me.id}:${race.season}:${race.round}`;
+  const localKey = `league:draft:${state.me.id}:${race.season}:${race.slug}`;
   const local = (() => { try { return JSON.parse(localStorage.getItem(localKey)); } catch { return null; } })();
   // The newest work wins: unsent changes made after a submission are not lost.
   const newerDraft = draft?.saved_at && (!submitted?.submitted_at || draft.saved_at > submitted.submitted_at) && (!submitted || submitted.submitted_at);
@@ -83,11 +83,13 @@ function formView(race, submitted, draft, signal, reload) {
     clearTimeout(timer); timer = null;
     say('Saving draft');
     try {
-      await post('/api/draft-picks', { ...picks }, { keepalive });
+      const saving = { ...picks };
+      await post('/api/draft-picks', { ...saving, race_slug: race.slug }, { keepalive });
+      if (!same(saving, picks, ids)) return; // a newer change is already on its way
       localStorage.removeItem(localKey);
       say(`Draft saved ${time(new Date())}`, 'ok');
     } catch (error) {
-      if (error.status === 403) return signal.aborted ? undefined : reload();
+      if (error.status === 403 || error.code === 'RACE_CHANGED') return signal.aborted ? undefined : reload();
       say(error.offline ? 'Saved on this device. It will sync when you are back online.' : 'Saved on this device only', 'warn');
     }
   };
@@ -133,15 +135,23 @@ function formView(race, submitted, draft, signal, reload) {
     clearTimeout(timer); timer = null;
     await busy(submit, async () => {
       try {
-        await post('/predict', { ...picks });
-        sent = { ...picks };
-        localStorage.removeItem(localKey);
-        localStorage.setItem('league:last:/api/my-prediction', JSON.stringify({ at: Date.now(), data: sent }));
-        say(`Submitted ${time(new Date())}`, 'ok');
-        toast('Your picks are in. You can change them until the lock.', { kind: 'success' });
+        // Picks can still be changed while the request is on its way. Only what was sent is submitted.
+        const sending = { ...picks };
+        await post('/predict', { ...sending, race_slug: race.slug });
+        sent = sending;
+        remember('/api/my-prediction', { ...sending, season: race.season, race_slug: race.slug, submitted_at: new Date().toISOString() });
+        if (same(sending, picks, ids)) {
+          localStorage.removeItem(localKey);
+          say(`Submitted ${time(new Date())}`, 'ok');
+          toast('Your picks are in. You can change them until the lock.', { kind: 'success' });
+        } else {
+          changed();
+          toast('Your picks are in, without the change you just made. Submit again to include it.', { kind: 'error' });
+        }
       } catch (error) {
         toast(error.message, { kind: 'error' });
-        if (error.status === 403) reload();
+        say('Not submitted', 'warn');
+        if (error.status === 403 || error.code === 'RACE_CHANGED') reload();
       }
     });
     draw();
@@ -153,7 +163,8 @@ function formView(race, submitted, draft, signal, reload) {
   if (local) timer = setTimeout(saveDraft, 300);
   if (sent && same(sent, picks, ids)) say('Your submitted picks', 'ok');
   else if (sent) say('You have changes you have not submitted', 'warn');
-  else if (draft) say('Draft restored', 'ok');
+  else if (unknown) say('We could not check whether you already submitted', 'warn');
+  else if (draft) say('Draft restored, not submitted', 'ok');
   draw();
 
   return [
@@ -164,24 +175,50 @@ function formView(race, submitted, draft, signal, reload) {
 
 function championCard(data) {
   const { rules, season } = state.config;
-  const picks = { season_driver: data.season_driver || '', season_constructor: data.season_constructor || '' };
+  const ids = ['season_driver', 'season_constructor'];
+  let saved = only(data, ids);
+  const picks = { ...saved };
+  let problem = null;
+  let saving = false;
   const el = h('section', { class: 'card card-champions' });
+  const isSaved = () => same(saved, picks, ids);
+
+  const statusLine = () => {
+    if (data.seasonLocked || (isSaved() && !picks.season_driver)) return null;
+    if (isSaved()) return h('p', { class: 'save-state ok', role: 'status' }, 'Saved. You can change them until the lock.');
+    if (saving) return h('p', { class: 'save-state', role: 'status' }, 'Saving');
+    if (problem) return h('div', { class: 'button-row', role: 'alert' }, h('span', { class: 'save-state warn' }, `Not saved. ${problem}`), h('button', { class: 'btn btn-secondary', type: 'button', on: { click: save } }, 'Try again'));
+    return h('p', { class: 'save-state warn', role: 'status' }, 'Not saved yet. Choose both champions.');
+  };
   const draw = () => {
     const row = (id, label, type, points) => h('div', { class: 'field' },
       h('span', { class: 'field-label', id: `label-${id}` }, h('span', { class: 'code' }, `+${points}`), label),
-      data.seasonLocked ? h('p', { class: 'pick is-set is-locked' }, h('span', {}, picks[id] || 'No pick'), icon('lock'))
+      data.seasonLocked ? h('p', { class: 'pick is-set is-locked' }, h('span', {}, saved[id] || 'No pick'), icon('lock'))
         : h('button', { class: ['pick', picks[id] && 'is-set'], type: 'button', id: `pick-${id}`, 'aria-haspopup': 'dialog', 'aria-labelledby': `label-${id} value-${id}`,
-          on: { click: () => openPicker({ title: label, type, value: picks[id], onPick: name => { picks[id] = name; draw(); save(); } }) } },
-        h('span', { id: `value-${id}` }, picks[id] || 'Choose'), icon(picks[id] ? 'check' : 'plus')));
+          on: { click: () => openPicker({ title: label, type, value: picks[id], onPick: name => { picks[id] = name; problem = null; draw(); if (picks.season_driver && picks.season_constructor) save(); } }) } },
+        h('span', { id: `value-${id}` }, picks[id] || 'Choose'), picks[id] && picks[id] === saved[id] ? icon('check') : !picks[id] && icon('plus')));
     fill(el, h('h2', { class: 'card-title' }, `${season} world champions`),
       h('p', { class: 'muted' }, data.seasonLocked ? 'Locked for the season.' : data.seasonLockTime ? `Two picks for the whole season. They lock ${dateTime(data.seasonLockTime)}.` : 'Two picks for the whole season. The lock time is not confirmed yet.'),
-      h('div', { class: 'field-pair' }, row('season_driver', 'Drivers\u2019 champion', 'driver', rules.driverChampion), row('season_constructor', 'Constructors\u2019 champion', 'team', rules.constructorChampion)));
+      h('div', { class: 'field-pair' }, row('season_driver', 'Drivers\u2019 champion', 'driver', rules.driverChampion), row('season_constructor', 'Constructors\u2019 champion', 'team', rules.constructorChampion)),
+      statusLine());
   };
-  const save = async () => {
-    if (!picks.season_driver || !picks.season_constructor) return toast('Choose both champions to save them.');
-    try { await post('/api/season-picks', picks); toast('Champion picks saved.', { kind: 'success' }); }
-    catch (error) { toast(error.message, { kind: 'error' }); }
-  };
+  async function save() {
+    if (saving) return;
+    saving = true;
+    problem = null;
+    const sending = { ...picks };
+    draw();
+    try {
+      await post('/api/season-picks', sending);
+      saved = sending;
+      remember('/api/season-picks', { ...data, ...sending });
+    } catch (error) {
+      problem = error.message;
+    }
+    saving = false;
+    draw();
+    if (!problem && !isSaved() && picks.season_driver && picks.season_constructor) save();
+  }
   draw();
   return el;
 }

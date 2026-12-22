@@ -28,9 +28,9 @@ function in2027(result) {
 test('the 2027 season opens', { skip: !available && 'f1-live-api is not next to this repository', timeout: 180_000 }, async t => {
     const truth = Object.fromEntries(Object.entries(chineseWeekend()).map(([key, result]) => [key, in2027(result)]));
     const world = await createWorld(t, { season: 2027, calendar, slug: 'bahrain', truth });
-    const { dir, sim, players, setTime, at, start, app, api, until, signIn, scoreMessages, run, finalise, boardMatches } = world;
+    const { databases, sim, players, setTime, at, start, app, api, until, signIn, scoreMessages, run, finalise, boardMatches } = world;
 
-    const db = openDatabase({ url: `file:${dir}/app.db` });
+    const db = openDatabase({ url: databases.app });
     const person = (id, name, total) => ({ id, name, auth_id: `dev_${name.slice(4).toLowerCase()}`, total_score: total, has_participated: 1, is_admin: 0, is_vip: 0 });
     await restoreBackup(db, { schema_version: 2, drivers: [person(1, 'Dev Ann', -530), person(2, 'Dev Bob', -553)], history: [
         { round: 'R1', race_name: 'Australian Grand Prix', user_name: 'Dev Ann', prediction: '{"backfill":true}', score: -530, scored_at: '2026-03-08T10:00:00Z' },
@@ -39,7 +39,7 @@ test('the 2027 season opens', { skip: !available && 'f1-live-api is not next to 
     db.close();
 
     const picks = Object.fromEntries(['p1', 'p2', 'p3', 'p10', 'p11', 'p21', 'p22'].map((field, i) => [field, teams[i].drivers[0].name]));
-    Object.assign(picks, { p1: 'Kimi Antonelli', c1: 'Mercedes', c2: 'Ferrari', c5: 'Haas', c6: 'Racing Bulls', c11: 'Cadillac', w_race_loser: 'Rafael Camara', w_sprint_gainer: 'Lando Norris', w_sprint_loser: 'Lando Norris' });
+    Object.assign(picks, { p1: 'Kimi Antonelli', c1: 'Mercedes', c2: 'Ferrari', c5: 'Haas', c6: 'Racing Bulls', c11: 'Cadillac', w_race_loser: 'Oscar Piastri', w_sprint_gainer: 'Lando Norris', w_sprint_loser: 'Lando Norris' });
     if (new Set(Object.values(picks).slice(0, 7)).size !== 7) picks.p21 = 'Gabriel Bortoleto';
     const submit = (name, body = picks) => app('POST', '/predict', { cookie: players[name], body });
 
@@ -78,7 +78,11 @@ test('the 2027 season opens', { skip: !available && 'f1-live-api is not next to 
         await finalise('sprint', 'Sprint');
         await run('qualifying', 'Qualifying', {});
         await finalise('qualifying', 'Qualifying');
-        await run('race', 'Race', { grid: order(truth.qualifying), during: boardMatches });
+        // Piastri starts last after an engine change and retires. From Qualifying he would have lost the most places.
+        const qualified = order(truth.qualifying);
+        const start_ = [...qualified.filter(num => num !== '81'), '81'];
+        const gridPos = Object.fromEntries(start_.map((num, i) => [num, i + 1]));
+        await run('race', 'Race', { grid: qualified, gridPos, lateInfo: true, during: boardMatches });
         await finalise('race', 'Race');
         await until('automatic scoring', () => scoreMessages().length === 1, 40_000);
         const table = (await app('GET', '/api/season-leaderboard')).json;
@@ -96,7 +100,25 @@ test('the 2027 season opens', { skip: !available && 'f1-live-api is not next to 
         const team = (name, wanted) => { const own = Object.entries(sums).find(([key]) => key.startsWith(name))[1]; const first = Object.values(sums).filter(sum => sum < own).length + 1; const last = first + Object.values(sums).filter(sum => sum === own).length - 1; return wanted >= first && wanted <= last ? 2 : -Math.min(Math.abs(wanted - first), Math.abs(wanted - last)); };
         const constructors = { c1: 1, c2: 2, c5: 5, c6: 6, c11: 11 };
         const total = expected + Object.entries(constructors).reduce((sum, [field, wanted]) => sum + team(picks[field], wanted), 0);
-        assert.ok([0, 5, 10, 15].includes(entry.score - total), `scored ${entry.score}, positions give ${total}`);
+        const furthest = (rows, startOf, direction) => {
+            const moves = rows.map(row => [row.driver_number, direction * ((row.retired || row.stopped ? 22 : row.position) - startOf(row.driver_number))]);
+            const most = Math.max(...moves.map(([, move]) => move));
+            return moves.filter(([, move]) => move === most).map(([num]) => num);
+        };
+        const sprintStart = num => order(truth.sprint_qualifying).indexOf(num) + 1;
+        const wildcards = 5 * [furthest(truth.race.results, num => gridPos[num], 1).includes('81'),
+            furthest(truth.sprint.results, sprintStart, -1).includes('4'), furthest(truth.sprint.results, sprintStart, 1).includes('4')].filter(Boolean).length;
+        assert.equal(entry.score, total + wildcards);
+        assert.notDeepEqual(furthest(truth.race.results, num => gridPos[num], 1), furthest(truth.race.results, num => qualified.indexOf(num) + 1, 1), 'the penalty matters in this test');
+
+        // The stewards change the winner after the scores went out.
+        const [first, second] = order(truth.race);
+        sim.correct(first, second);
+        await until('the correction', async () => order(await world.stored('Race'))[0] === second);
+        const admin = await signIn('admin');
+        const again = await app('POST', '/api/rescore', { cookie: admin, body: { round: 1 } });
+        assert.equal(again.json.changes.length, 2, JSON.stringify(again.json));
+        assert.equal((await app('POST', '/api/rescore', { cookie: admin, body: { round: 1 } })).json.changes.length, 0);
         at('race', 5 * HOUR);
         await until('the next race', async () => (await app('GET', '/api/next-race')).json.slug === 'saudi-arabia');
     });

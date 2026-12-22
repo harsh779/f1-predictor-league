@@ -2,6 +2,11 @@ const valid = value => {
   const date = value ? new Date(value) : null;
   return date && !Number.isNaN(date.getTime()) ? date : null;
 };
+// The countdown follows the server's clock, because the server decides the lock.
+let offset = 0;
+export function setServerTime(value) { const d = valid(value); if (d) offset = d.getTime() - Date.now(); }
+export const now = () => Date.now() + offset;
+
 const make = options => new Intl.DateTimeFormat(undefined, options);
 const dayTime = make({ weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 const day = make({ day: 'numeric', month: 'short' });
@@ -10,7 +15,8 @@ const clock = make({ hour: 'numeric', minute: '2-digit' });
 export const dateTime = value => { const d = valid(value); return d ? dayTime.format(d) : 'To be confirmed'; };
 export const shortDate = value => { const d = valid(value); return d ? day.format(d) : ''; };
 export const time = value => { const d = valid(value); return d ? clock.format(d) : ''; };
-export const zone = () => make({ timeZoneName: 'short' }).formatToParts(new Date()).find(p => p.type === 'timeZoneName')?.value || '';
+/** The zone name at that moment. It differs between summer and winter. */
+export const zone = value => make({ timeZoneName: 'short' }).formatToParts(valid(value) || new Date()).find(p => p.type === 'timeZoneName')?.value || '';
 
 export function dateRange(sessions = {}) {
   const dates = Object.values(sessions || {}).map(valid).filter(Boolean).sort((a, b) => a - b);
@@ -19,7 +25,7 @@ export function dateRange(sessions = {}) {
 }
 
 export function countdown(target) {
-  const total = Math.max(0, Math.floor((new Date(target) - Date.now()) / 1000));
+  const total = Math.max(0, Math.floor((new Date(target) - now()) / 1000));
   return [
     { label: 'days', value: Math.floor(total / 86400) },
     { label: 'hours', value: Math.floor(total / 3600) % 24 },

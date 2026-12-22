@@ -183,3 +183,110 @@ test('players who share a name can be told apart', async t => {
     for (const player of [one, two]) await app.post('/predict', PICKS, { as: player });
     assert.deepEqual((await app.get('/api/season-leaderboard')).json.map(row => row.name).sort(), [`Sam #${one.id}`, `sam #${two.id}`]);
 });
+
+// Second review.
+
+test('a moved session never opens picks again by itself', async t => {
+    const { app, admin, ann, bob, asAdmin } = await league(t);
+    app.beforeLock(1);
+    await app.post('/predict', PICKS, { as: ann });
+    const race = app.world.calendar[0];
+    app.world.now = Date.parse(race.sessions.qualifying) - 30_000;
+    assert.equal((await app.get('/api/predictions', { as: bob })).json.length, 1);
+    race.sessions.qualifying = new Date(Date.parse(race.sessions.qualifying) + 20 * HOUR).toISOString();
+    app.world.now += 120_000; // the shared calendar has been refreshed
+    await app.get('/api/next-race');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal((await app.get('/api/next-race')).json.status, 'locked');
+    assert.equal((await app.post('/predict', PICKS, { as: bob })).json.code, 'PICKS_LOCKED');
+    assert.equal((await app.post('/api/season-picks', { season_driver: 'Lando Norris', season_constructor: 'McLaren' }, { as: bob })).json.code, 'SEASON_PICKS_LOCKED');
+    assert.equal((await app.get('/api/admin/races', { as: admin })).json[0].canReopen, true);
+    assert.equal((await asAdmin('/api/admin/reopen-picks', { round: 1 })).status, 200);
+    assert.equal((await app.post('/predict', PICKS, { as: bob })).status, 200);
+    assert.equal((await asAdmin('/api/admin/reopen-picks', { round: 1 })).json.code, 'CANNOT_REOPEN');
+});
+
+test('picks name their race, and picks for another race are refused', async t => {
+    const { app, ann } = await league(t);
+    app.beforeLock(1);
+    assert.equal((await app.post('/predict', { ...PICKS, race_slug: 'race-9' }, { as: ann })).json.code, 'RACE_CHANGED');
+    assert.equal((await app.post('/api/draft-picks', { p1: 'x', race_slug: 'race-9' }, { as: ann })).json.code, 'RACE_CHANGED');
+    assert.equal((await app.post('/predict', { ...PICKS, race_slug: 'race-1' }, { as: ann })).status, 200);
+    const mine = (await app.get('/api/my-prediction', { as: ann })).json;
+    assert.deepEqual([mine.season, mine.race_slug], [2026, 'race-1']);
+});
+
+test('merging keeps season awards and the recorded winner', async t => {
+    const { app, ann, bob, asAdmin } = await league(t, { calendar: makeCalendar(2026, 1) });
+    app.beforeLock(1);
+    for (const player of [ann, bob]) await app.post('/predict', PICKS, { as: player });
+    await app.post('/api/season-picks', { season_driver: names[0], season_constructor: 'McLaren' }, { as: ann });
+    app.finish(1);
+    await asAdmin('/api/finalize');
+    await asAdmin('/api/admin/season-close', { driverChampion: names[0], constructorChampion: 'McLaren' });
+    const before = await app.total(ann);
+    const returned = await app.addPlayer('Ann again');
+    assert.equal((await asAdmin('/api/admin/merge-driver', { sourceId: ann.id, targetId: returned.id })).status, 200);
+    assert.equal(await app.total(returned), before);
+    assert.equal((await app.get('/api/seasons')).json[0].winner, 'Ann again');
+});
+
+test('merging keeps a late joiner penalty that is still right', async t => {
+    const { app, ann, bob, asAdmin } = await league(t);
+    const play = async (round, players) => {
+        app.beforeLock(round);
+        for (const player of players) await app.services.league.submit(player.id, PICKS);
+        app.finish(round);
+        await asAdmin('/api/finalize', { round });
+    };
+    await play(1, [bob]);
+    await play(3, [bob, ann]);
+    const before = await app.total(ann);
+    const fresh = await app.addPlayer('New account');
+    await asAdmin('/api/admin/merge-driver', { sourceId: ann.id, targetId: fresh.id });
+    assert.equal(await app.total(fresh), before);
+});
+
+test('an automatic run leaves a race alone that was dismissed while it waited', async t => {
+    const { app, ann, asAdmin } = await league(t);
+    app.beforeLock(1);
+    await app.post('/predict', PICKS, { as: ann });
+    app.finish(1);
+    const waiting = await app.services.scoring.pendingRaces();
+    await asAdmin('/api/admin/dismiss-race', { round: 1 });
+    await app.services.scoring.settle(waiting, { automatic: true });
+    assert.equal(await status(app, 'race-1'), 'dismissed');
+    app.world.now += HOUR;
+    assert.equal((await app.get('/api/predictions', { as: ann })).json.code, 'PICKS_HIDDEN', 'a dismissed race is over');
+});
+
+test('the official starting grid decides the wildcards, not Qualifying', async t => {
+    const { app, ann, asAdmin } = await league(t);
+    app.beforeLock(1);
+    // Everyone finishes where they qualified, but the winner had started last after a penalty.
+    await app.post('/predict', { ...PICKS, w_race_loser: names[1] }, { as: ann });
+    app.finish(1);
+    const race = app.world.weekends['race-1'].sessions.find(item => item.meta.session_name === 'Race');
+    race.results.forEach(row => { row.grid = row.position === 1 ? 22 : row.position - 1; });
+    await asAdmin('/api/finalize');
+    const stored = JSON.parse((await app.db.get('SELECT race FROM race_results')).race);
+    assert.deepEqual(stored.slice(0, 2).map(row => row.grid), [22, 1]);
+    const entry = await app.db.get('SELECT score, picks FROM score_entries');
+    const { buildOutcome, scorePicks } = require('../../src/rules');
+    assert.equal(scorePicks(JSON.parse(entry.picks), buildOutcome({ race: stored })).wildcardPoints, 5);
+});
+
+test('an unusable calendar is never remembered as an answer', async t => {
+    const { app } = await league(t);
+    const good = app.world.calendar;
+    app.world.calendar = [];
+    assert.equal((await app.get('/api/next-race')).json.code, 'CALENDAR_UNAVAILABLE');
+    app.world.calendar = good;
+    app.world.now += 11_000; // the short rest after a failure
+    assert.equal((await app.get('/api/next-race')).status, 200);
+    app.world.calendar = [];
+    app.world.now += 120_000;
+    await app.get('/api/next-race');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal((await app.get('/api/calendar')).json.length, 5, 'a bad answer does not replace the good one');
+});

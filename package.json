@@ -9,7 +9,8 @@
     "check": "node scripts/check-syntax.js",
     "test": "npm run check && node --test test/server/*.test.js",
     "test:web": "node --test test/web/*.test.js",
-    "test:weekend": "node --test --test-concurrency=1 test/weekend/*.test.js"
+    "test:weekend": "node --test --test-concurrency=1 test/weekend/*.test.js",
+    "test:weekend:remote": "WEEKEND_REMOTE=1 node --test --test-concurrency=1 test/weekend/*.test.js"
   },
   "license": "ISC",
   "type": "commonjs",

@@ -77,8 +77,10 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
         });
     }
 
-    const finalizeRace = race => inTurn(race, async () => {
+    /** `automatic` runs respect a decision an administrator made while they were waiting. */
+    const finalizeRace = (race, { automatic = false } = {}) => inTurn(race, async () => {
         requireStarted(race);
+        if (automatic && !(await pendingRaces()).some(item => item.slug === race.slug)) return { status: 'unchanged', message: `${race.name} no longer needs a score.` };
         await requireOpenSeason();
         const [row, picks] = await Promise.all([statusOf(race), db.get('SELECT COUNT(*) AS total FROM predictions WHERE season = ? AND race_slug = ?', [season, race.slug])]);
         if (row?.status === 'completed') throw new AppError(409, 'ALREADY_SCORED', `${race.name} is already scored.`);
@@ -109,10 +111,10 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
         return races.filter(race => raceStart(race) < now() && waiting(known.get(race.slug)));
     }
 
-    async function settle(races) {
+    async function settle(races, options) {
         const outcomes = [];
         for (const race of races) {
-            const outcome = await finalizeRace(race).catch(error => {
+            const outcome = await finalizeRace(race, options).catch(error => {
                 if (!(error instanceof AppError)) log.error('[SCORING]', error);
                 return { status: 'failed', message: error instanceof AppError ? error.message : 'Unexpected error, see the server log.', waiting: error.code === 'RACE_NOT_FINISHED' };
             });
@@ -189,9 +191,12 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
                 ...(normalizeName(row.driver) === normalizeName(driver) ? [award(row.player_id, 'driver_champion', RULES.driverChampion, driver)] : []),
                 ...(normalizeTeam(row.constructor) === normalizeTeam(team) ? [award(row.player_id, 'constructor_champion', RULES.constructorChampion, team)] : [])
             ]));
+            await tx.run(`UPDATE seasons SET winner_id = (SELECT e.player_id FROM entrants e JOIN players p ON p.id = e.player_id
+                LEFT JOIN score_entries s ON s.player_id = e.player_id AND s.season = e.season WHERE e.season = ?
+                GROUP BY e.player_id ORDER BY COALESCE(SUM(s.score), 0) DESC, p.name COLLATE NOCASE LIMIT 1) WHERE season = ?`, [season, season]);
         });
-        onChange('season-closed');
         const table = await league.standings();
+        onChange('season-closed');
         await discord.send([`**${season} season complete**`, `Champions: ${driver} and ${team}`, '```',
             ...table.map((row, index) => `${String(index + 1).padStart(2)}  ${plainText(row.name).slice(0, 24).padEnd(24)} ${String(row.total_score).padStart(6)}`), '```'].join('\n'));
         return { winner: table[0]?.name || null };
@@ -228,7 +233,7 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
             const saved = new Map(rows.map(row => [row.race_slug, row]));
             const picks = new Map(counts.map(row => [row.race_slug, row.total]));
             return races.map(race => ({
-                round: race.round, slug: race.slug, name: race.name, hasSprint: race.hasSprint, picks: picks.get(race.slug) || 0, detail: saved.get(race.slug)?.detail || null,
+                round: race.round, slug: race.slug, name: race.name, hasSprint: race.hasSprint, canReopen: calendar.canReopen(race), picks: picks.get(race.slug) || 0, detail: saved.get(race.slug)?.detail || null,
                 status: saved.get(race.slug)?.status || (raceStart(race) < now() ? 'pending' : calendar.isLocked(race) ? 'locked' : 'open')
             }));
         }

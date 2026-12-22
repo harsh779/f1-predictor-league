@@ -35,6 +35,7 @@ function calendarProblem(races, season) {
     if (!races.length) return 'it is empty';
     if (races.some(race => !race.slug || !race.name || Number.isNaN(Date.parse(race.sessions.race)))) return 'a race has no identity or start time';
     if (new Set(races.map(race => race.slug)).size !== races.length) return 'a race appears twice';
+    if (races.some(race => !race.sessions.quali || Boolean(race.sessions.sprint) !== Boolean(race.sessions.sprintQuali))) return 'a race has no Qualifying time';
     if (races.some((race, index) => race.round !== index + 1)) return 'round numbers are not consecutive';
     if (races.some(race => new Date(race.sessions.race).getUTCFullYear() !== season)) return `it is not the ${season} calendar`;
     return null;
@@ -42,9 +43,11 @@ function calendarProblem(races, season) {
 
 function lockOf(race) {
     const key = race.hasSprint && race.sessions.sprintQuali ? 'sprintQuali' : 'quali';
-    if (!race.sessions[key]) return null;
+    if (!race.sessions[key]) return race.lockedAt ? { key, label: 'Qualifying', startsAt: new Date(race.lockedAt), planned: null, lockTime: new Date(race.lockedAt) } : null;
     const startsAt = new Date(race.sessions[key]);
-    return { key, label: SESSIONS.find(([id]) => id === key)[1], startsAt, lockTime: new Date(startsAt.getTime() - RULES.lockMinutes * 60_000) };
+    const planned = new Date(startsAt.getTime() - RULES.lockMinutes * 60_000);
+    const lockTime = race.lockedAt && Date.parse(race.lockedAt) < planned.getTime() ? new Date(race.lockedAt) : planned;
+    return { key, label: SESSIONS.find(([id]) => id === key)[1], startsAt, planned, lockTime };
 }
 
 const raceStart = race => Date.parse(race.sessions.race);
@@ -55,16 +58,50 @@ function nextSessionOf(race, now) {
         .sort((a, b) => Date.parse(a.time) - Date.parse(b.time))[0] || null;
 }
 
+/**
+ * Picks lock once. If F1 moves Qualifying after the lock, everyone's picks have
+ * already been shown, so the race stays locked at the time that was first
+ * reached. Only an administrator can open it again.
+ */
+function createLocks({ db, season, now }) {
+    let recorded = null;
+    return {
+        async apply(races) {
+            recorded ||= new Map((await db.all('SELECT race_slug, locked_at FROM race_locks WHERE season = ?', [season])).map(row => [row.race_slug, row.locked_at]));
+            for (const race of races) {
+                const lock = lockOf(race);
+                if (!recorded.has(race.slug) && lock && now() >= lock.lockTime.getTime()) {
+                    const at = lock.lockTime.toISOString();
+                    await db.run('INSERT INTO race_locks (season, race_slug, locked_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', [season, race.slug, at]);
+                    recorded.set(race.slug, at);
+                }
+            }
+            return races.map(race => (recorded.has(race.slug) ? { ...race, lockedAt: recorded.get(race.slug) } : race));
+        },
+        async release(race) {
+            await db.run('DELETE FROM race_locks WHERE season = ? AND race_slug = ?', [season, race.slug]);
+            recorded?.delete(race.slug);
+        }
+    };
+}
+
 function createCalendar({ api, db, season, now = Date.now, log = console }) {
+    const locks = createLocks({ db, season, now });
     const metaKey = `calendar_${season}`;
     let lastSaved = null;
 
-    async function load() {
+    const load = async () => locks.apply(await read());
+
+    function accept(answer) {
+        const races = (Array.isArray(answer) ? answer : []).map(normalizeRace).sort((a, b) => a.round - b.round);
+        const problem = calendarProblem(races, season);
+        if (problem) throw new Error(`Calendar rejected: ${problem}`);
+        return races;
+    }
+
+    async function read() {
         try {
-            const { value } = await api.read('/calendar', { ttlMs: 60_000, backgroundMs: 24 * HOUR, staleMs: 24 * HOUR });
-            const races = (Array.isArray(value) ? value : []).map(normalizeRace).sort((a, b) => a.round - b.round);
-            const problem = calendarProblem(races, season);
-            if (problem) throw new Error(`Calendar rejected: ${problem}`);
+            const { value: races } = await api.read('/calendar', { ttlMs: 60_000, backgroundMs: 24 * HOUR, staleMs: 24 * HOUR, accept });
             const text = JSON.stringify(races);
             if (text !== lastSaved) {
                 await db.run('INSERT INTO f1_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [metaKey, text]);
@@ -92,6 +129,18 @@ function createCalendar({ api, db, season, now = Date.now, log = console }) {
         isLocked(race, at = now()) {
             const lock = lockOf(race);
             return !lock || at >= lock.lockTime.getTime();
+        },
+        /** Accept picks again until the new lock. An administrator's decision, for a session F1 moved. */
+        async reopen(race) {
+            const lock = lockOf(race);
+            if (!race.lockedAt || !lock?.planned || now() >= lock.planned.getTime()) {
+                throw new AppError(409, 'CANNOT_REOPEN', `${race.name}: picks can only be opened again when the session that locks them was moved to a later time.`);
+            }
+            await locks.release(race);
+        },
+        canReopen(race) {
+            const lock = lockOf(race);
+            return Boolean(race.lockedAt && lock?.planned && now() < lock.planned.getTime());
         },
         async bySlug(slug) {
             return (await load()).find(race => race.slug === slug) || null;

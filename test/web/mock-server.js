@@ -36,12 +36,12 @@ const result = () => ({ meta: { meeting: 'Japanese Grand Prix', session_name: 'R
   results: drivers.map((d, i) => ({ position: i + 1, driver_number: String(d.num), gap_to_leader: i ? `+${(i * 3.217).toFixed(3)}` : null, best_lap_time: `1:3${i % 10}.${100 + i}`, laps_completed: i > 19 ? 31 : 53, retired: i > 19, stints: [{ compound: 'MEDIUM' }, { compound: 'HARD' }] })) });
 
 function createMock() {
-  const s = { scenario: 'open', isAdmin: true, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [] };
+  const s = { scenario: 'open', isAdmin: true, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [], failPost: null, delayPost: 0, serverAhead: 0, slug: null };
   const lockIn = () => (s.scenario === 'open' ? 30 : -2);
   const nextRace = () => {
     const status = { open: 'open', locked: 'locked', live: 'locked', complete: 'season_complete' }[s.scenario];
     const r = race(s.scenario === 'complete' ? 11 : CURRENT - 1, s.scenario === 'complete' ? -1600 : lockIn());
-    return { ...r, status, isLocked: status !== 'open', lockTime: r.sessions.sprintQuali || r.sessions.quali,
+    return { ...r, slug: s.slug || r.slug, serverTime: iso(s.serverAhead), status, isLocked: status !== 'open', lockTime: r.sessions.sprintQuali || r.sessions.quali,
       nextSession: status === 'season_complete' ? null : status === 'open' ? { key: 'fp1', label: 'Practice 1', time: r.sessions.fp1 } : { key: 'sprint', label: 'Sprint', time: r.sessions.sprint } };
   };
   const weather = () => (s.forecast ? { source: 'forecast', airTemp: 22.4, trackTemp: null, humidity: 64, windKmh: 11, raining: false, observedAt: iso(0) }
@@ -57,7 +57,7 @@ function createMock() {
   const get = {
     '/api/config': () => ({ version: s.version, season: 2027, seasonStatus: s.scenario === 'complete' ? 'complete' : 'active', teams, devLogin: true, rules: { exact: 2, missPerPosition: -1, wildcard: 5, driverChampion: 50, constructorChampion: 25, missedRoundPenalty: -5, newJoinerPenalty: -5, lockMinutes: 1, uniqueWildcards: false, prizeText: null } }),
     '/api/me': () => ({ id: 4, name: 'Dev Player', isAdmin: s.isAdmin }), '/api/next-race': nextRace, '/api/calendar': () => races.map((_, i) => race(i, lockIn())),
-    '/api/my-prediction': () => s.predictions, '/api/draft-picks': () => s.draft, '/api/season-picks': () => ({ ...s.seasonPicks, seasonLockTime: iso(s.scenario === 'open' ? 30 : -400), seasonLocked: s.scenario !== 'open' }),
+    '/api/my-prediction': () => s.predictions && { season: 2027, race_slug: nextRace().slug, ...s.predictions }, '/api/draft-picks': () => s.draft && { season: 2027, race_slug: nextRace().slug, ...s.draft }, '/api/season-picks': () => ({ ...s.seasonPicks, seasonLockTime: iso(s.scenario === 'open' ? 30 : -400), seasonLocked: s.scenario !== 'open' }),
     '/api/predictions': () => s.scenario === 'open' ? [403, { error: 'hidden', message: 'Picks are hidden until the lock.', code: 'PICKS_HIDDEN' }] : s.scenario === 'complete' ? [] : names.map((user_name, i) => ({ player_id: i + 1, user_name, round: 4, race_name: 'Miami Grand Prix', submitted_at: iso(-4), ...pickSet(i) })),
     '/api/season-leaderboard': () => board,
     '/api/seasons': () => [{ season: 2027, status: s.closed ? 'closed' : 'open', players: 10, winner: s.closed ? 'Asha Rao' : null }, { season: 2026, status: 'closed', players: 6, winner: 'Asha Rao', driver_champion: 'Kimi Antonelli', constructor_champion: 'Mercedes' }],
@@ -85,6 +85,8 @@ function createMock() {
     if (p.startsWith('/api/') || p === '/predict' || p.startsWith('/auth/')) {
       if (s.fail && p.startsWith(s.fail)) return json(res, 500, { error: 'server_error', message: 'The server had a problem. Please try again.', code: 'SERVER' });
       if (!s.signedIn && !['/api/config', '/api/next-race'].includes(p)) return json(res, 401, { error: 'unauthorized', message: 'Please sign in.', code: 'AUTH_REQUIRED' });
+      if (req.method === 'POST' && s.delayPost) await new Promise(resolve => setTimeout(resolve, s.delayPost));
+      if (req.method === 'POST' && s.failPost === p) return json(res, 500, { message: 'The server had a problem. Please try again.', code: 'SERVER' });
       if (req.method === 'POST') { s.posts.push({ path: p, data }); return json(res, 200, post[p]?.(data) || { success: true }); }
       if (p.startsWith('/api/live/telemetry/stream/')) {
         s.streams += 1; res.writeHead(200, { 'Content-Type': 'text/event-stream' });

@@ -19,6 +19,10 @@ Open **Admin**. Each race shows one status:
 | Dismissed | You decided it does not count | Nothing |
 | Needs review | Not scored by the 2026 app | Score it or dismiss it |
 
+**F1 moves the session that locks the picks, after the lock.** Picks stay locked, because everyone has seen them. If you decide to allow changes, press Open picks again in the list of rounds.
+
+**The stewards change a result later.** Press Score again. If F1's feed does not contain the change, use Enter results first.
+
 **A new Google account has the same name as an imported player.** The person sees "waiting for approval". Compare the email
 address in Admin, then approve or reject. A rejected person gets a separate new player.
 

@@ -44,9 +44,9 @@ function session(name, order = GRID.map(driver => driver.name), out = []) {
 const weekend = (season, slug, sessions) => ({ season, slug, sessions });
 
 /** The real app on a real port, with a fake data service, a fake clock and a fresh database. */
-async function startApp({ season = 2026, now = Date.UTC(season, 2, 1), calendar = makeCalendar(season), dbFile, discord = false, config: extra = {} } = {}) {
-    const dir = dbFile ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'f1-league-'));
-    const url = `file:${dbFile || path.join(dir, 'test.db')}`;
+async function startApp({ season = 2026, now = Date.UTC(season, 2, 1), calendar = makeCalendar(season), dbFile, databaseUrl, discord = false, config: extra = {} } = {}) {
+    const dir = dbFile || databaseUrl ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'f1-league-'));
+    const url = databaseUrl || `file:${dbFile || path.join(dir, 'test.db')}`;
     const db = openDatabase({ url });
     await migrate(db, quiet);
     await db.run("INSERT INTO seasons (season, status) VALUES (?, 'open') ON CONFLICT DO NOTHING", [season]);

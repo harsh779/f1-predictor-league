@@ -21,6 +21,12 @@ A rebuild of the server around permanent identities, one score ledger and refuse
 - Everyone in a new league received the late joiner penalty.
 - Each viewer of the Live screen made separate requests to the data service. All viewers now share one.
 - Failed scoring attempts created more and more timers.
+- Wildcards were decided from Qualifying. They now use the official starting grid, after penalties.
+- A pick changed while a submission was on its way was shown as submitted.
+- When the server did not answer, picks from another race could be shown as submitted for this one.
+- Champion picks looked saved when saving had failed.
+- If F1 moved Qualifying after picks had locked and been shown, picks opened again. Only an administrator can reopen them now.
+- Merging players could remove champion bonuses or a correct late joiner penalty.
 - API failures returned a web page instead of an error.
 
 ### Added

@@ -24,8 +24,12 @@ function createTimingApi({ url, key }, { http = axios, now } = {}) {
     }
 
     return {
-        /** Cached read: returns { value, stale, at }. */
-        read: (path, { ttlMs, staleMs = HOUR, backgroundMs, timeout } = { ttlMs: 30_000 }) => cache.get(path, { ttlMs, staleMs, backgroundMs }, () => fetchJson(path, timeout)),
+        /**
+         * Cached read: returns { value, stale, at }. `accept` checks and converts an answer
+         * before it is kept, so a bad answer counts as a failure and never replaces a good one.
+         */
+        read: (path, { ttlMs, staleMs = HOUR, backgroundMs, timeout, accept = answer => answer } = { ttlMs: 30_000 }) =>
+            cache.get(path, { ttlMs, staleMs, backgroundMs }, async () => accept(await fetchJson(path, timeout))),
         /** Uncached read for scoring decisions, which must never use an old answer. */
         readFresh: fetchJson,
         openStream: (path, signal) => http.get(url + path, {

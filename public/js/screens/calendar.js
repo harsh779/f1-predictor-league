@@ -1,14 +1,14 @@
 import { h } from '../dom.js';
 import { getSaved } from '../api.js';
 import { nextRace, state } from '../state.js';
-import { dateRange, dateTime, plural, sessionList, shortRace, zone } from '../format.js';
+import { dateRange, dateTime, plural, sessionList, shortRace } from '../format.js';
 import { chevron, emptyState, flag, load, pageHead } from '../ui.js';
 
 export default {
   title: 'Calendar',
   render(root, { signal }) {
     const body = h('div');
-    root.append(pageHead(`${state.config.season} calendar`, `Times are in your time zone (${zone()}).`), body);
+    root.append(pageHead(`${state.config.season} calendar`, 'Times are in your own time zone.'), body);
     load(body, signal, async () => ({ races: await getSaved('/api/calendar', { signal }), next: await nextRace(signal).catch(() => null) }), ({ races, next }) => {
       if (!races.length) return emptyState('The calendar is not published yet');
       const current = next?.status !== 'season_complete' && next?.round;

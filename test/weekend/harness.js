@@ -17,6 +17,7 @@ const available = fs.existsSync(path.join(API, 'tools', 'simulator', 'simulator.
 
 const order = result => [...result.results].sort((a, b) => a.position - b.position).map(row => row.driver_number);
 const facts = result => [...result.results].sort((a, b) => a.position - b.position).map(row => `${row.position} ${row.driver_number} ${Boolean(row.retired)} ${Boolean(row.stopped)}`);
+const remote = process.env.WEEKEND_REMOTE ? require('./remote-database') : null;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 /** The 2026 Chinese Grand Prix weekend as F1 reported it. */
@@ -29,6 +30,8 @@ async function createWorld(t, { season, calendar, slug, truth }) {
     const { Simulator } = require(path.join(API, 'tools', 'simulator', 'simulator.js'));
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'f1-weekend-'));
     const clockFile = path.join(dir, 'clock');
+    // By default local files. npm run test:weekend:remote puts both behind a real libSQL server.
+    const databases = remote ? await remote.fresh() : { api: `file:${dir}/api.db`, app: `file:${dir}/app.db` };
     const weekend = calendar.find(race => race.slug === slug);
     const sim = new Simulator({ season, races: calendar });
     const messages = [];
@@ -49,9 +52,9 @@ async function createWorld(t, { season, calendar, slug, truth }) {
     function start(name) {
         const common = { PATH: process.env.PATH, HOME: process.env.HOME, TEST_CLOCK_FILE: clockFile, F1_SEASON: String(season) };
         const [cwd, file, env] = name === 'api'
-            ? [API, 'src/index.js', { PORT: PORTS.api, DATA_DIR: path.join(dir, 'api'), API_KEYS: 'weekend-key', TURSO_DATABASE_URL: `file:${dir}/api.db`, TURSO_AUTH_TOKEN: 'local',
+            ? [API, 'src/index.js', { PORT: PORTS.api, DATA_DIR: path.join(dir, 'api'), API_KEYS: 'weekend-key', TURSO_DATABASE_URL: databases.api, TURSO_AUTH_TOKEN: 'local',
                 F1_LIVE_ORIGIN: `http://127.0.0.1:${PORTS.sim}`, F1_SITE_ORIGIN: `http://127.0.0.1:${PORTS.sim}` }]
-            : [APP, 'server.js', { PORT: PORTS.app, F1_TIMING_API: `http://127.0.0.1:${PORTS.api}`, F1_TIMING_API_KEY: 'weekend-key', TURSO_DATABASE_URL: `file:${dir}/app.db`, JWT_SECRET: 'weekend',
+            : [APP, 'server.js', { PORT: PORTS.app, F1_TIMING_API: `http://127.0.0.1:${PORTS.api}`, F1_TIMING_API_KEY: 'weekend-key', TURSO_DATABASE_URL: databases.app, JWT_SECRET: 'weekend',
                 ENABLE_LOCAL_AUTH: '1', DISCORD_WEBHOOK: `http://127.0.0.1:${PORTS.discord}/hook` }];
         const child = spawn(process.execPath, ['-r', CLOCK, file], { cwd, env: { ...common, ...env } });
         for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { logs[name] += chunk; });
@@ -91,6 +94,7 @@ async function createWorld(t, { season, calendar, slug, truth }) {
         await Promise.all([kill('api'), kill('app')]);
         await sim.close();
         discord.close();
+        remote?.stop();
         fs.rmSync(dir, { recursive: true, force: true });
     });
 
@@ -98,9 +102,9 @@ async function createWorld(t, { season, calendar, slug, truth }) {
     await new Promise(resolve => discord.listen(PORTS.discord, '127.0.0.1', resolve));
     const players = {};
 
-    async function run(key, name, { grid, during = async () => {}, laps = 4, ending = async () => {} }) {
+    async function run(key, name, { grid, gridPos, lateInfo, during = async () => {}, laps = 4, ending = async () => {} }) {
         at(key, -5 * 60_000);
-        sim.startSession(weekend, key, truth[key], grid);
+        sim.startSession(weekend, key, truth[key], { order: grid, gridPos, lateInfo });
         at(key);
         sim.status('Started');
         for (let i = 0; i < laps; i += 1) { sim.lap(); await sleep(30); }
@@ -165,7 +169,7 @@ async function createWorld(t, { season, calendar, slug, truth }) {
         }
     }
 
-    return { dir, sim, messages, logs, players, setTime, at, start, kill, app, api, until, signIn, stored, apiConnected, scoreMessages, run, finalise, boardMatches, liveScreen };
+    return { dir, databases, sim, messages, logs, players, setTime, at, start, kill, app, api, until, signIn, stored, apiConnected, scoreMessages, run, finalise, boardMatches, liveScreen };
 }
 
 module.exports = { available, HOUR, order, facts, sleep, chineseWeekend, createWorld };

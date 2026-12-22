@@ -1,6 +1,6 @@
 import { h } from '../dom.js';
 import { get, getSaved } from '../api.js';
-import { nextRace, state } from '../state.js';
+import { myPicks, nextRace, state } from '../state.js';
 import { dateRange, dateTime, plural, properName, sessionList, shortDate, shortRace, signed, zone } from '../format.js';
 import { card, countdownView, emptyState, flag, linkButton, load, shared } from '../ui.js';
 import { filledCount, requiredFields } from './predict.js';
@@ -25,10 +25,10 @@ export default {
       const [rows, seasons, saved] = await Promise.all([
         complete(r) ? leaders() : null,
         complete(r) ? getSaved('/api/seasons', { signal }) : null,
-        r.status === 'open' ? Promise.all([getSaved('/api/my-prediction', { signal }), getSaved('/api/draft-picks', { signal })]).catch(() => [null, null]) : null
+        r.status === 'open' ? myPicks(r, signal) : null
       ]);
-      return { r, rows, closed: seasons?.find(x => x.season === r.season)?.status === 'closed', submitted: saved?.[0], draft: saved?.[1] };
-    }, ({ r, rows, closed, submitted, draft }) => complete(r) ? seasonHero(r, rows, closed) : raceHero(r, submitted, draft, signal, redraw), { rows: 5 });
+      return { r, rows, closed: seasons?.find(x => x.season === r.season)?.status === 'closed', mine: saved };
+    }, ({ r, rows, closed, mine }) => complete(r) ? seasonHero(r, rows, closed) : raceHero(r, mine || {}, signal, redraw), { rows: 5 });
 
     load(board, signal, leaders, rows => leaderList(rows), { rows: 5 });
     // Between seasons there is no weekend to show, so the side column is left out.
@@ -44,7 +44,7 @@ export default {
   }
 };
 
-function raceHero(r, submitted, draft, signal, redraw) {
+function raceHero(r, { submitted, draft, unknown } = {}, signal, redraw) {
   const open = r.status === 'open';
   const fields = requiredFields(r.hasSprint);
   const done = filledCount(draft, r.hasSprint);
@@ -57,9 +57,10 @@ function raceHero(r, submitted, draft, signal, redraw) {
       open ? [
         h('p', { class: 'label' }, 'Picks lock in'),
         countdownView(r.lockTime, signal, redraw),
-        h('p', { class: 'fine' }, `${dateTime(r.lockTime)} ${zone()}`),
-        linkButton('#/predict', submitted ? 'Review your picks' : done ? 'Finish your picks' : 'Make your picks'),
+        h('p', { class: 'fine' }, `${dateTime(r.lockTime)} ${zone(r.lockTime)}`),
+        linkButton('#/predict', submitted ? 'Review your picks' : unknown ? 'Open your picks' : done ? 'Finish your picks' : 'Make your picks'),
         h('p', { class: ['pick-status', submitted && 'ok'] }, submitted ? 'Your picks are in. You can change them until the lock.'
+          : unknown ? 'We could not check your picks. Reload when you are online.'
           : done ? `${done} of ${fields.length} chosen, not submitted yet.` : 'You have not picked yet.')
       ] : [
         h('p', { class: 'label' }, 'Picks are locked'),

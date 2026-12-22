@@ -52,6 +52,7 @@ test('a season with a simulated Formula 1', { skip: !available && 'f1-live-api i
     });
 
     await t.test('Sprint Qualifying is shown live and stored exactly', async () => {
+        sim.partialPages.set('china', ['sprint_qualifying', 'qualifying']);
         await run('sprint_qualifying', 'Sprint Qualifying', { during: boardMatches });
         await finalise('sprint_qualifying', 'Sprint Qualifying');
     });
@@ -118,7 +119,9 @@ test('a season with a simulated Formula 1', { skip: !available && 'f1-live-api i
         const early = await app('POST', '/api/finalize', { cookie: admin, body: { round: 2 } });
         assert.equal(early.status, 409, 'a provisional result is not scored');
         assert.equal(scoreMessages().length, 0);
-        assert.equal((await api('/calendar')).length, 23, 'no race disappears because one page failed');
+        const races = await api('/calendar');
+        assert.equal(races.length, 23, 'no race disappears because one page failed');
+        assert.ok(races[1].sessions.sprint_qualifying && races[1].hasSprint, 'a page with half a weekend changes nothing');
     });
 
     await t.test('the race is scored without anyone pressing a button, exactly as history recorded it', async () => {

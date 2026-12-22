@@ -20,11 +20,13 @@ async function main() {
 
     const stops = [
         repeat('score finished races', async () => {
-            const outcomes = await services.scoring.settle(await services.scoring.pendingRaces());
+            const outcomes = await services.scoring.settle(await services.scoring.pendingRaces(), { automatic: true });
             const failed = outcomes.filter(outcome => outcome.status === 'failed' && !outcome.waiting);
             outcomes.filter(outcome => !outcome.waiting).forEach(outcome => console.log(`[SCORING] Round ${outcome.round}: ${outcome.message}`));
             if (failed.length) throw new Error(`${failed.length} race(s) not scored`);
         }, { everyMs: 6 * MINUTE, retryMs: 2 * MINUTE, maxRetryMs: 30 * MINUTE, firstMs: 10_000 }),
+        // Reading the calendar records every lock at the moment it is reached.
+        repeat('record locks', () => services.calendar.load(), { everyMs: MINUTE, firstMs: 5000 }),
         repeat('pick reminders', createReminders(services), { everyMs: MINUTE, firstMs: 15_000 })
     ];
     // Free hosting sleeps without visitors, which would stop scoring and reminders.

@@ -35,8 +35,10 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
         ];
     }
 
-    async function openRace(at = now()) {
+    /** The race that accepts picks. `expected` is the race the player was looking at. */
+    async function openRace(at = now(), expected = null) {
         const { race, seasonComplete } = await calendar.current();
+        if (expected && expected !== race.slug) throw new AppError(409, 'RACE_CHANGED', `Picks are now open for ${race.name}. Please check your picks for this race.`);
         if (seasonComplete) throw new AppError(403, 'SEASON_COMPLETE', `The ${season} season is over.`);
         if (calendar.isLocked(race, at)) throw new AppError(403, 'PICKS_LOCKED', `Picks for ${race.name} are locked.`);
         return race;
@@ -68,7 +70,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
         openRace,
 
         async submit(playerId, raw, receivedAt) {
-            const race = await openRace(receivedAt);
+            const race = await openRace(receivedAt, raw?.race_slug);
             const picks = checked(raw, race);
             await db.batch([...pickStatements(race, playerId, picks, 'player-submit'),
                 { sql: 'DELETE FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', args: [season, race.slug, playerId] }]);
@@ -78,11 +80,11 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
         async mine(playerId) {
             const { race } = await calendar.current();
             const row = await db.get('SELECT picks, submitted_at FROM predictions WHERE season = ? AND race_slug = ? AND player_id = ?', [season, race.slug, playerId]);
-            return row && readPicks(row);
+            return row && { season, race_slug: race.slug, ...readPicks(row) };
         },
 
         async saveDraft(playerId, raw) {
-            const race = await openRace();
+            const race = await openRace(now(), raw?.race_slug);
             const at = timestamp();
             await db.run(`INSERT INTO drafts (season, race_slug, player_id, picks, saved_at) VALUES (?, ?, ?, ?, ?)
                           ON CONFLICT (season, race_slug, player_id) DO UPDATE SET picks = excluded.picks, saved_at = excluded.saved_at`,
@@ -93,7 +95,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
         async draft(playerId) {
             const { race } = await calendar.current();
             const row = await db.get('SELECT picks, saved_at FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', [season, race.slug, playerId]);
-            return row && { ...JSON.parse(row.picks), saved_at: row.saved_at };
+            return row && { season, race_slug: race.slug, ...JSON.parse(row.picks), saved_at: row.saved_at };
         },
 
         /** Everyone's picks for the latest locked race. Administrators also see open ones. */
@@ -103,7 +105,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             if (!calendar.isLocked(current)) {
                 const previous = races.find(item => item.round === current.round - 1);
                 const waiting = previous && await db.get(`SELECT 1 AS yes FROM predictions p WHERE season = ? AND race_slug = ? AND NOT EXISTS
-                    (SELECT 1 FROM finalizations f WHERE f.season = p.season AND f.race_slug = p.race_slug AND f.status = 'completed')`, [season, previous.slug]);
+                    (SELECT 1 FROM finalizations f WHERE f.season = p.season AND f.race_slug = p.race_slug AND f.status IN ('completed', 'dismissed'))`, [season, previous.slug]);
                 if (waiting) race = previous;
                 else if (!viewerIsAdmin) throw new AppError(403, 'PICKS_HIDDEN', 'Everyone\'s picks appear here once predictions lock.');
             }
@@ -154,10 +156,11 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             WHERE season = ? AND player_id = ? ORDER BY COALESCE(round, 999), id`, [forSeason, Number(playerId) || 0]),
 
         async seasons() {
-            const rows = await db.all('SELECT season, status, driver_champion, constructor_champion FROM seasons ORDER BY season DESC');
+            const rows = await db.all(`SELECT s.season, s.status, s.driver_champion, s.constructor_champion, p.name AS winner
+                                       FROM seasons s LEFT JOIN players p ON p.id = s.winner_id ORDER BY s.season DESC`);
             return Promise.all(rows.map(async row => {
                 const table = await this.standings(row.season);
-                return { ...row, players: table.length, winner: row.status === 'closed' ? table[0]?.name || null : null };
+                return { ...row, players: table.length };
             }));
         },
 

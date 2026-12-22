@@ -9,6 +9,7 @@
  * still run against this database.
  */
 
+const crypto = require('crypto');
 const { cleanPicks } = require('../rules');
 
 const LEGACY_SEASON = 2026;
@@ -28,7 +29,14 @@ const TABLES = [
         status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
         driver_champion TEXT,
         constructor_champion TEXT,
-        closed_at TEXT
+        closed_at TEXT,
+        winner_id INTEGER
+    )`,
+    `CREATE TABLE race_locks (
+        season INTEGER NOT NULL,
+        race_slug TEXT NOT NULL,
+        locked_at TEXT NOT NULL,
+        PRIMARY KEY (season, race_slug)
     )`,
     `CREATE TABLE entrants (
         season INTEGER NOT NULL,
@@ -249,16 +257,18 @@ async function up(tx) {
 
 /** Identifies the content of the old tables that players and scoring write to. */
 async function legacyFingerprint(db) {
-    const parts = [];
-    for (const table of ['f1_round_history', 'f1_prediction_archive', 'f1_predictions_v4', 'f1_drivers']) {
+    const columns = {
+        f1_round_history: 'id, round, user_name, score', f1_prediction_archive: 'id', f1_predictions_v4: '*',
+        f1_drivers: 'id, total_score, has_participated, auth_id, is_vip, is_admin, season_driver, season_constructor'
+    };
+    const hash = crypto.createHash('sha256');
+    for (const [table, fields] of Object.entries(columns)) {
         if (!await db.get("SELECT 1 AS yes FROM sqlite_master WHERE type = 'table' AND name = ?", [table])) continue;
-        const total = table === 'f1_drivers' ? 'COALESCE(SUM(total_score), 0)' : '0';
         // Version 8 adds an empty "admin" driver whenever it starts. That is not player data.
         const people = table === 'f1_drivers' ? "WHERE name != 'admin'" : '';
-        const row = await db.get(`SELECT COUNT(*) AS rows_, COALESCE(MAX(id), 0) AS last, ${total} AS total FROM ${table} ${people}`);
-        parts.push(`${table}:${row.rows_}:${row.last}:${row.total}`);
+        hash.update(JSON.stringify(await db.all(`SELECT ${fields} FROM ${table} ${people} ORDER BY id`)));
     }
-    return parts.join(' ');
+    return hash.digest('hex');
 }
 
 /** The old app kept running, or was brought back, after its data was converted: those writes would be lost. */

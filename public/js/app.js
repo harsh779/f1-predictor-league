@@ -1,5 +1,5 @@
 import { h, fill, icon } from './dom.js';
-import { events, getSaved, ApiError, forgetSaved } from './api.js';
+import { events, getSaved, ApiError, forgetSaved, forgetStale } from './api.js';
 import { state } from './state.js';
 import { dateTime } from './format.js';
 import { closeAllDialogs } from './dialog.js';
@@ -47,8 +47,10 @@ function show(signedIn) {
   document.getElementById('tabbar').hidden = !signedIn;
 }
 
-function route() {
+function route({ keepPosition = false } = {}) {
   if (!state.me) return;
+  forgetStale();
+  const position = window.scrollY;
   const [id, ...params] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   const name = screens[id] && (id !== 'admin' || state.me.isAdmin) ? id : 'home';
   const screen = screens[name];
@@ -61,6 +63,7 @@ function route() {
   document.title = `${screen.title} | F1 ${state.config.season} Strategy League`;
   window.scrollTo(0, 0);
   screen.render(root, { signal: leave.signal, params: params.map(decodeURIComponent) });
+  if (keepPosition) setTimeout(() => window.scrollTo(0, position), 600);
 }
 
 function signedOut() {
@@ -77,9 +80,16 @@ events.addEventListener('signed-out', () => { if (state.me) signedOut(); });
 events.addEventListener('connection', ({ detail }) => {
   const banner = document.getElementById('offline-banner');
   banner.hidden = detail.ok;
-  banner.textContent = detail.ok ? '' : `Offline. Showing data saved ${dateTime(detail.since)}.`;
+  banner.textContent = detail.ok ? '' : `${navigator.onLine ? 'The server did not answer.' : 'You are offline.'} Showing information from ${dateTime(detail.since)}.`;
 });
 window.addEventListener('online', () => route());
+// An app that was in the background may show an old race or lock time.
+let hiddenAt = null;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (hiddenAt && Date.now() - hiddenAt > 60_000 && state.me && !document.querySelector('dialog[open]')) route({ keepPosition: true });
+  hiddenAt = null;
+});
 window.addEventListener('hashchange', () => { route(); main.focus({ preventScroll: true }); });
 
 async function start() {

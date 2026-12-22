@@ -108,6 +108,63 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.context().close();
   });
 
+  const choose1 = async (page, id, name) => { await page.click(`#pick-${id}`); await page.locator('.option', { hasText: name }).first().click(); };
+  const full = { p1: 'George Russell', p2: 'Kimi Antonelli', p3: 'Charles Leclerc', p10: 'Pierre Gasly', p11: 'Liam Lawson', p21: 'Fernando Alonso', p22: 'Lance Stroll', c1: 'Mercedes', c2: 'Ferrari', c5: 'Haas', c6: 'Racing Bulls', c11: 'Cadillac', w_race_loser: 'Lando Norris', w_sprint_gainer: 'Lando Norris', w_sprint_loser: 'Lando Norris' };
+
+  await t.test('a pick changed while submitting is never shown as submitted', async () => {
+    const page = await open('#/predict', { draft: { ...full, saved_at: new Date().toISOString() }, delayPost: 1200 });
+    await page.getByRole('button', { name: 'Submit picks' }).click();
+    await choose1(page, 'p1', 'Oscar Piastri');
+    await page.getByText('without the change you just made').waitFor();
+    const sent = mock.state.posts.find(item => item.path === '/predict').data;
+    assert.deepEqual([sent.p1, sent.race_slug], ['George Russell', 'miami']);
+    assert.equal(await page.locator('.submit-bar .btn').innerText(), 'Submit changes');
+    assert.equal(await page.locator('.submit-bar .btn').isEnabled(), true);
+    await page.getByText('Draft saved').waitFor(); // or the draft would arrive in the next test
+    await page.context().close();
+  });
+
+  await t.test('picks of another race are never shown as picks for this one', async () => {
+    const page = await open('#/predict', { predictions: { ...full, submitted_at: new Date().toISOString() } });
+    await page.getByText('Your submitted picks').waitFor();
+    Object.assign(mock.state, { slug: 'next-race', fail: '/api/my-prediction' });
+    await page.reload();
+    await page.getByText('We could not check whether you already submitted').waitFor();
+    assert.equal(await page.locator('.pick.is-set').count(), 0);
+    assert.equal(await page.locator('#offline-banner').isVisible(), true);
+    await go(page, 'home');
+    await page.getByText('We could not check your picks').waitFor();
+    assert.doesNotMatch(await text(page), /Your picks are in|You have not picked yet/);
+    mock.state.fail = null;
+    await page.context().close();
+  });
+
+  await t.test('champion picks only look saved when they are', async () => {
+    const page = await open('#/predict', { failPost: '/api/season-picks' });
+    await choose1(page, 'season_driver', 'Lando Norris');
+    await page.getByText('Not saved yet').waitFor();
+    await choose1(page, 'season_constructor', 'McLaren');
+    await page.getByText(/^Not saved\. The server had a problem/).waitFor();
+    mock.state.failPost = null;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await page.getByText('Saved. You can change them until the lock.').waitFor();
+    assert.equal(mock.state.seasonPicks.season_driver, 'Lando Norris');
+    await page.context().close();
+  });
+
+  await t.test('the countdown follows the server and does not flood it at the lock', async () => {
+    const page = await open('#/home', { serverAhead: 29 });
+    assert.match(await page.locator('.countdown').innerText(), /^0\s*days\s*(0|1)\s*hours/);
+    let requests = 0;
+    page.on('request', request => { if (request.url().includes('/api/next-race')) requests += 1; });
+    mock.state.serverAhead = 31; // past the lock while the server still says open
+    await page.reload();
+    requests = 0;
+    await page.waitForTimeout(6000);
+    assert.ok(requests <= 3, `${requests} requests in six seconds`);
+    await page.context().close();
+  });
+
   await t.test('the submit bar is always in view above the navigation', async () => {
     const page = await open('#/predict', {}, { width: 390, height: 664 });
     for (const y of [0, 400, 1200]) {
@@ -142,7 +199,7 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.context().setOffline(true);
     await page.reload(); await page.waitForSelector('.table-league');
     assert.equal(await page.locator('.auth').count(), 0);
-    assert.match(await page.innerText('#offline-banner'), /^Offline/);
+    assert.match(await page.innerText('#offline-banner'), /^You are offline/);
     assert.equal(await page.evaluate(() => scrollY), 0, 'the banner does not push the page under itself');
     assert.ok(await page.evaluate(() => document.querySelector('#offline-banner').getBoundingClientRect().top >= document.querySelector('#topbar').getBoundingClientRect().bottom - 1), 'the banner is not hidden by the header');
     await shot(page, 'offline-390', false);
@@ -235,7 +292,7 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     const sent = mock.state.posts.at(-1);
     assert.equal(sent.path, '/api/admin/race-result');
     assert.equal(sent.data.round, 3);
-    assert.deepEqual(sent.data.results[0], { position: 1, driver: 'Max Verstappen', grid: 22, retired: false });
+    assert.deepEqual(sent.data.results[0], { position: 1, driver: 'Max Verstappen', team: 'Red Bull Racing', grid: 22, retired: false });
     assert.equal(sent.data.sprint, null);
     await ready(page);
     await page.getByText('All other rounds').click();

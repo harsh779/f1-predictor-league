@@ -40,7 +40,7 @@ module.exports = function publicRoutes({ config, api, calendar, league, live, st
         const lock = lockOf(race);
         const isLocked = calendar.isLocked(race);
         res.json({
-            ...race, season: config.season, totalRounds: races.length, isLocked, lockTime: lock?.lockTime.toISOString() || null,
+            ...race, season: config.season, serverTime: new Date(now()).toISOString(), totalRounds: races.length, isLocked, lockTime: lock?.lockTime.toISOString() || null,
             status: seasonComplete || status === 'complete' ? 'season_complete' : isLocked ? 'locked' : 'open',
             nextSession: seasonComplete ? null : nextSessionOf(race, now())
         });

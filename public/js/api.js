@@ -12,12 +12,19 @@ export class ApiError extends Error {
 }
 
 export const events = new EventTarget();
-let connection = { ok: true, since: null };
 
-function setConnection(ok, since = null) {
-  if (ok === connection.ok && since === connection.since) return;
-  connection = { ok, since };
-  events.dispatchEvent(new CustomEvent('connection', { detail: connection }));
+// Which answers on the current screen are old copies, and how old.
+const stale = new Map();
+
+function announceStale() {
+  events.dispatchEvent(new CustomEvent('connection', { detail: { ok: stale.size === 0, since: stale.size ? Math.min(...stale.values()) : null } }));
+}
+
+/** A new screen starts without old copies. */
+export function forgetStale() {
+  if (!stale.size) return;
+  stale.clear();
+  announceStale();
 }
 
 async function request(path, { method = 'GET', body, signal, keepalive } = {}) {
@@ -52,23 +59,33 @@ export const post = (path, body = {}, options = {}) => request(path, { ...option
 /** Plain GET. Use for data that is only useful when fresh. */
 export async function get(path, options = {}) {
   const data = await request(path, options);
-  setConnection(true);
+  if (stale.delete(path)) announceStale();
   return data;
 }
 
-/** GET that remembers its last answer and falls back to it when the server is unreachable. */
-export async function getSaved(path, options = {}) {
+/**
+ * GET that remembers its last answer and falls back to it when the server is
+ * unreachable. `isStale` tells the caller that the answer is an old copy.
+ */
+export async function getWithAge(path, options = {}) {
   try {
     const data = await get(path, options);
-    try { localStorage.setItem(STORE + path, JSON.stringify({ at: Date.now(), data })); } catch { /* storage full */ }
-    return data;
+    remember(path, data);
+    return { data, isStale: false };
   } catch (error) {
     if (!(error instanceof ApiError) || (error.status > 0 && error.status < 500)) throw error;
     const saved = readSaved(path);
     if (!saved) throw error;
-    setConnection(false, saved.at);
-    return saved.data;
+    stale.set(path, saved.at);
+    announceStale();
+    return { data: saved.data, isStale: true };
   }
+}
+
+export const getSaved = async (path, options) => (await getWithAge(path, options)).data;
+
+export function remember(path, data) {
+  try { localStorage.setItem(STORE + path, JSON.stringify({ at: Date.now(), data })); } catch { /* storage full */ }
 }
 
 export function readSaved(path) {

@@ -62,16 +62,25 @@ export const tyre = compound => {
   return h('span', { class: ['tyre', `tyre-${name.toLowerCase().replace(/[^a-z]/g, '')}`], title: name, role: 'img', 'aria-label': `${name.toLowerCase()} tyre` }, name[0]);
 };
 
+// How often each lock was reached without the server agreeing yet.
+const reached = { target: null, times: 0 };
+function waitAfter(target) {
+  if (reached.target !== target) Object.assign(reached, { target, times: 0 });
+  reached.times += 1;
+  return Math.min(60_000, 1000 * 3 ** (reached.times - 1));
+}
+
 export function countdownView(target, signal, onDone) {
   const el = h('div', { class: 'countdown', role: 'timer' });
   const cells = countdown(target).map(part => h('b', {}, part.value));
   countdown(target).forEach((part, i) => el.append(h('span', {}, cells[i], h('small', {}, part.label))));
+  let retry;
   const timer = setInterval(() => {
     const parts = countdown(target);
     parts.forEach((part, i) => { cells[i].textContent = part.value; });
-    if (parts.every(part => part.value === 0)) { clearInterval(timer); onDone?.(); }
+    if (parts.every(part => part.value === 0)) { clearInterval(timer); if (onDone) retry = setTimeout(onDone, waitAfter(target)); }
   }, 1000);
-  signal.addEventListener('abort', () => clearInterval(timer));
+  signal.addEventListener('abort', () => { clearInterval(timer); clearTimeout(retry); });
   return el;
 }
 

@@ -27,6 +27,8 @@ function view({ race, rows, hidden }, signal, reload) {
   if (!rows.length) return emptyState(race.status === 'season_complete' ? `The ${race.season} season is complete` : 'No picks to show',
     race.status === 'season_complete' ? 'Round-by-round scores are in the standings.' : 'Picks for this round were not submitted, or have already been scored.', linkButton('#/standings', 'Standings'));
 
+  // Until the last race is scored its picks stay here, while the next race is already open.
+  const shown = { name: rows[0].race_name || race.name, round: rows[0].round ?? race.round };
   const fields = PICK_GROUPS.flatMap(g => g.fields.map(([id, label, code]) => ({ id, label, code: g.group === 'wildcard' ? `${code} ${/gain/i.test(id) ? 'gainer' : 'loser'}` : code, team: g.group === 'team' })))
     .filter(f => rows.some(r => r[f.id]));
   const favourite = id => {
@@ -39,20 +41,20 @@ function view({ race, rows, hidden }, signal, reload) {
   const mine = r => r.player_id === state.me.id;
   const ordered = [...rows].sort((a, b) => mine(b) - mine(a) || a.user_name.localeCompare(b.user_name));
   const draw = query => {
-    const shown = ordered.filter(r => r.user_name.toLowerCase().includes(query.toLowerCase()));
-    list.replaceChildren(shown.length ? h('div', {},
+    const matches = ordered.filter(r => r.user_name.toLowerCase().includes(query.toLowerCase()));
+    list.replaceChildren(matches.length ? h('div', {},
       h('div', { class: 'table-wrap desktop-only' }, h('table', { class: 'table table-picks' },
         h('caption', { class: 'sr-only' }, 'Picks by player'),
         h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Player'), fields.map(f => h('th', { scope: 'col' }, f.code)))),
-        h('tbody', {}, shown.map(r => h('tr', { class: mine(r) && 'is-me' }, h('th', { scope: 'row' }, properName(r.user_name)), fields.map(f => h('td', {}, cell(r, f)))))))),
-      h('div', { class: 'mobile-only stack' }, shown.map((r, i) => h('details', { class: 'card pick-card', open: i === 0 },
+        h('tbody', {}, matches.map(r => h('tr', { class: mine(r) && 'is-me' }, h('th', { scope: 'row' }, properName(r.user_name)), fields.map(f => h('td', {}, cell(r, f)))))))),
+      h('div', { class: 'mobile-only stack' }, matches.map((r, i) => h('details', { class: 'card pick-card', open: i === 0 },
         h('summary', {}, h('strong', {}, properName(r.user_name)), h('span', { class: 'muted grow align-end' }, surname(r.p1)), chevron()),
         h('dl', { class: 'pick-list' }, fields.map(f => h('div', {}, h('dt', {}, h('span', { class: 'code' }, f.code)), h('dd', {}, cell(r, f, true)))))))))
       : emptyState('No player matches that name'));
   };
   draw('');
   return [
-    pageHead(shortRace(race.name), `Round ${race.round}. ${plural(rows.length, 'player')} submitted.`),
+    pageHead(shortRace(shown.name), `Round ${shown.round}. ${plural(rows.length, 'player')} submitted.`),
     card('League favourites', h('dl', { class: 'stat-grid' }, [['Winner', 'p1'], ['Last place', 'p22'], ['Top team', 'c1'], ['Race loser', 'w_race_loser']].map(([label, id]) => {
       const top = favourite(id);
       return top && h('div', {}, h('dt', {}, label), h('dd', {}, top[0], h('small', {}, `${top[1]} of ${rows.length}`)));

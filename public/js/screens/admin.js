@@ -53,7 +53,7 @@ function raceList(rows, after) {
   const rest = rows.filter(r => !wants.includes(r.status));
   const actions = r => {
     const enter = () => action('Enter results', () => enterResults(r, after));
-    if (['open', 'locked'].includes(r.status)) return [];
+    if (['open', 'locked'].includes(r.status)) return r.canReopen ? [action('Open picks again', b => run(b, () => post('/api/admin/reopen-picks', { round: r.round }), { done: res => res.message, after, ask: { title: `Open picks for ${r.name} again?`, message: 'F1 moved the session that locks them. Players have already seen each other\u2019s picks and can change theirs until the new lock.', confirm: 'Open again', danger: true } }))] : [];
     if (r.status === 'completed') return [
       action('Score again', b => run(b, () => post('/api/rescore', { round: r.round }), { done: res => res.message || 'Scored again.', after: res => { after(); showChanges(r, res.changes); }, ask: { title: `Score round ${r.round} again?`, message: 'Totals change only if the result or the scoring changed.', confirm: 'Score again' } })),
       action('Resend to Discord', b => run(b, () => post('/api/resend-discord', { round: r.round }), { done: 'Sent to Discord.' })), enter()];
@@ -84,11 +84,11 @@ function enterResults(race, after) {
   const drivers = state.config.teams.flatMap(t => t.drivers.map(d => ({ name: d.name, team: t.name })));
   const table = (key, title) => h('fieldset', { class: 'result-entry' }, h('legend', {}, title), h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
     h('thead', {}, h('tr', {}, h('th', {}, 'Driver'), h('th', {}, 'Grid'), h('th', {}, 'Finish'), h('th', {}, 'Retired'))),
-    h('tbody', {}, drivers.map((d, i) => h('tr', {}, h('th', { scope: 'row' }, d.name, h('small', { class: 'muted' }, d.team)),
+    h('tbody', {}, drivers.map((d, i) => h('tr', {}, h('th', { scope: 'row' }, h('input', { name: `${key}.${i}.driver`, value: d.name, required: true, 'aria-label': `Driver in the ${d.team} seat of ${d.name}, ${title}` }), h('small', { class: 'muted' }, d.team)),
       [['grid', 0], ['position', 1]].map(([f, min]) => h('td', {}, h('input', { name: `${key}.${i}.${f}`, type: 'number', min, max: drivers.length, 'aria-label': `${d.name} ${title} ${f === 'grid' ? 'grid' : 'finish'}` }))),
       h('td', {}, h('input', { name: `${key}.${i}.retired`, type: 'checkbox', 'aria-label': `${d.name} retired from ${title}` }))))))));
   const collect = (v, key) => {
-    const rows = drivers.map((d, i) => ({ position: v[`${key}.${i}.position`], driver: d.name, grid: v[`${key}.${i}.grid`], retired: v[`${key}.${i}.retired`] === 'on' }));
+    const rows = drivers.map((d, i) => ({ position: v[`${key}.${i}.position`], driver: v[`${key}.${i}.driver`].trim(), team: d.team, grid: v[`${key}.${i}.grid`], retired: v[`${key}.${i}.retired`] === 'on' }));
     if (rows.some(r => !r.position || r.grid === '')) throw new Error('Every driver needs a grid and a finish.');
     if (new Set(rows.map(r => r.position)).size !== rows.length) throw new Error('Two drivers have the same finish.');
     return rows.map(r => ({ ...r, position: Number(r.position), grid: Number(r.grid) })).sort((a, b) => a.position - b.position);
@@ -98,7 +98,7 @@ function enterResults(race, after) {
     let results; let second = null;
     try { results = collect(v, 'race'); if (v.hasSprint) second = collect(v, 'sprint'); } catch (error) { return toast(error.message, { kind: 'error' }); }
     return run(button, () => post('/api/admin/race-result', { round: race.round, results, sprint: second }), { done: 'Results saved. You can score the round now.', after: () => { dialog.close(); after(); } });
-  }, h('p', { class: 'muted' }, 'Use this only when the official feed did not provide results. Enter 0 as the grid for a pit lane start. Retired drivers still need a finish, in classification order.'), table('race', 'Race'),
+  }, h('p', { class: 'muted' }, 'Use this only when the official feed did not provide results. Enter 0 as the grid for a pit lane start. Retired drivers still need a finish, in classification order. Type over a name when a substitute drove.'), table('race', 'Race'),
   h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'hasSprint', on: { change: e => sprint.replaceChildren(...(e.target.checked ? [table('sprint', 'Sprint')] : [])) } }), 'This weekend had a Sprint'), sprint,
   h('div', { class: 'button-row end' }, h('button', { class: 'btn btn-primary' }, 'Save results'))) });
 }

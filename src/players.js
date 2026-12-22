@@ -129,8 +129,14 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
                 AND EXISTS (SELECT 1 FROM score_entries k WHERE k.player_id = ? AND k.season = score_entries.season AND k.race_slug = score_entries.race_slug)`, [from, keep]);
             await dropPenalties(target, source);
             await dropPenalties(source, target);
-            await tx.run("DELETE FROM score_entries WHERE player_id = ? AND kind IN ('new_joiner', 'driver_champion', 'constructor_champion')", [source]);
-            await tx.run('UPDATE score_entries SET player_id = ? WHERE player_id = ?', [target, source]);
+            // Of two late joiner penalties in one season only the earlier one can be right.
+            await tx.run(`DELETE FROM score_entries WHERE kind = 'new_joiner' AND player_id IN (?, ?) AND EXISTS (SELECT 1 FROM score_entries other
+                WHERE other.kind = 'new_joiner' AND other.player_id IN (?, ?) AND other.season = score_entries.season
+                  AND (other.round < score_entries.round OR (other.round = score_entries.round AND other.id < score_entries.id)))`, [source, target, source, target]);
+            // Season awards move too, unless the kept player already has the same award for that season.
+            await tx.run('UPDATE OR IGNORE score_entries SET player_id = ? WHERE player_id = ?', [target, source]);
+            await tx.run('DELETE FROM score_entries WHERE player_id = ?', [source]);
+            await tx.run('UPDATE seasons SET winner_id = ? WHERE winner_id = ?', [target, source]);
             // Someone who already raced before their "late joiner" penalty was never a late joiner.
             await tx.run(`DELETE FROM score_entries WHERE player_id = ? AND kind = 'new_joiner' AND EXISTS (SELECT 1 FROM score_entries earlier
                 WHERE earlier.player_id = score_entries.player_id AND earlier.season = score_entries.season

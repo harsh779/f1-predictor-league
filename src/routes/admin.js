@@ -45,6 +45,11 @@ module.exports = function adminRoutes({ config, calendar, league, players, scori
         await scoring.dismiss(race);
         done(res, `${race.name} will not count.`);
     });
+    router.post('/admin/reopen-picks', async (req, res) => {
+        const race = await raceFrom(req.body);
+        await calendar.reopen(race);
+        done(res, `Picks for ${race.name} are open again.`);
+    });
     router.post('/admin/race-result', async (req, res) => {
         const race = await raceFrom(req.body);
         await results.saveManual(race, req.body);
