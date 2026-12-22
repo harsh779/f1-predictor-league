@@ -1,0 +1,27 @@
+import { h, icon } from '../dom.js';
+import { forgetSaved, post } from '../api.js';
+import { state } from '../state.js';
+import { pageHead, chevron } from '../ui.js';
+import { install, isInstalled } from '../pwa.js';
+import { toast } from '../toast.js';
+
+const LINKS = [['picks', 'Everyone\u2019s picks', 'Compare picks after the lock'], ['calendar', 'Calendar', 'Every round and session time'], ['grid', 'Grid', 'Teams and drivers'], ['rules', 'Rules', 'Scoring and deadlines'], ['history', 'Seasons', 'Past winners and tables']];
+
+export default {
+  title: 'More',
+  render(root) {
+    const row = (name, title, text, props) => h('li', {}, h(props.href ? 'a' : 'button', { class: 'menu-row', type: props.href ? null : 'button', ...props },
+      icon(name), h('span', { class: 'grow' }, h('strong', {}, title), h('small', { class: 'muted' }, text)), chevron()));
+    const signOut = async () => {
+      try { await post('/auth/logout'); } catch (error) { return toast(error.message, { kind: 'error' }); }
+      forgetSaved({ drafts: true });
+      location.replace('/');
+    };
+    root.append(pageHead('More', `Signed in as ${state.me.name}`), h('ul', { class: 'menu card' },
+      LINKS.map(([id, title, text]) => row(id, title, text, { href: `#/${id}` })),
+      state.me.isAdmin && row('admin', 'Administration', 'Scoring, results, players and backups', { href: '#/admin' }),
+      !isInstalled() && row('install', 'Install the app', 'Add it to your home screen', { on: { click: install } }),
+      row('signout', 'Sign out', 'Remove this account from this device', { on: { click: signOut } })),
+      h('p', { class: 'fine' }, `Version ${state.config.version}. An unofficial fan project, not associated with Formula 1.`));
+  }
+};

@@ -1,28 +1,32 @@
 {
-  "name": "f1-prediction-app",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "name": "f1-predictor-league",
+  "version": "9.0.0",
+  "description": "Prediction league for a Formula 1 season",
+  "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --check server.js && node --check public/sw.js && node scripts/prediction-safety-check.js",
-    "test:syntax": "node --check server.js && node --check public/sw.js",
-    "test:safety": "node scripts/prediction-safety-check.js",
-    "test:smoke": "node scripts/smoke.js",
-    "test:all": "node --check server.js && node --check public/sw.js && node scripts/prediction-safety-check.js && node scripts/smoke.js"
+    "dev": "ENABLE_LOCAL_AUTH=1 node --watch server.js",
+    "check": "node scripts/check-syntax.js",
+    "test": "npm run check && node --test test/server/*.test.js",
+    "test:web": "node --test test/web/*.test.js",
+    "test:weekend": "node --test --test-concurrency=1 test/weekend/*.test.js",
+    "test:weekend:remote": "WEEKEND_REMOTE=1 node --test --test-concurrency=1 test/weekend/*.test.js"
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC",
   "type": "commonjs",
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "dependencies": {
     "@libsql/client": "^0.17.4",
     "axios": "^1.19.0",
     "express": "^5.2.1",
     "express-rate-limit": "^8.6.2",
+    "f1-live-api": "https://github.com/harsh779/f1-live-api/archive/cd5e65ab65d2b41c1b885f411bfb5ae37781c631.tar.gz",
     "jsonwebtoken": "^9.0.3"
+  },
+  "private": true,
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
   }
 }

@@ -1,0 +1,141 @@
+import { h } from '../dom.js';
+import { get, getSaved } from '../api.js';
+import { myPicks, nextRace, state } from '../state.js';
+import { dateRange, dateTime, plural, properName, sessionList, shortDate, shortRace, signed, zone } from '../format.js';
+import { card, countdownView, emptyState, flag, linkButton, load, shared } from '../ui.js';
+import { filledCount, requiredFields } from './predict.js';
+
+export default {
+  title: 'Home',
+  render(root, { signal }) {
+    const hero = h('section', { class: 'hero' });
+    const board = h('div'); const weekend = h('div'); const weather = h('div'); const news = h('div');
+    const redraw = () => this.render(Object.assign(root, { textContent: '' }), { signal });
+    const columns = h('div', { class: 'columns' },
+      h('div', { class: 'stack home-weekend' }, card('Track and weather', weather), card('Weekend schedule', weekend)),
+      h('div', { class: 'stack' }, card('Paddock news', news)));
+    root.append(hero, columns, card('League leaders', board));
+
+    const race = shared(() => nextRace(signal));
+    const leaders = shared(() => getSaved('/api/season-leaderboard', { signal }));
+    const complete = r => r.status === 'season_complete';
+
+    load(hero, signal, async () => {
+      const r = await race();
+      const [rows, seasons, saved] = await Promise.all([
+        complete(r) ? leaders() : null,
+        complete(r) ? getSaved('/api/seasons', { signal }) : null,
+        r.status === 'open' ? myPicks(r, signal) : null
+      ]);
+      return { r, rows, closed: seasons?.find(x => x.season === r.season)?.status === 'closed', mine: saved };
+    }, ({ r, rows, closed, mine }) => complete(r) ? seasonHero(r, rows, closed) : raceHero(r, mine || {}, signal, redraw), { rows: 5 });
+
+    // Between seasons there is no weekend to show, so its column is left out.
+    race().then(r => { columns.classList.toggle('single', complete(r)); }, () => { columns.classList.add('single'); });
+    load(weather, signal, async () => {
+      const r = await race();
+      return { r, w: complete(r) ? null : await get('/api/live/weather', { signal }).catch(() => null) };
+    }, trackCard);
+    load(weekend, signal, race, schedule, { rows: 5 });
+    load(news, signal, () => getSaved('/api/paddock-news', { signal }), newsList);
+    load(board, signal, leaders, rows => leaderList(rows), { rows: 5 });
+  }
+};
+
+function raceHero(r, { submitted, draft, unknown } = {}, signal, redraw) {
+  const open = r.status === 'open';
+  const fields = requiredFields(r.hasSprint);
+  const done = filledCount(draft, r.hasSprint);
+  return [
+    h('div', { class: 'hero-main' },
+      h('p', { class: 'eyebrow' }, `Round ${r.round} of ${r.totalRounds}`, r.hasSprint && h('span', { class: 'tag tag-gold' }, 'Sprint weekend')),
+      h('h1', { class: 'hero-title' }, flag(r, 'flag-large'), shortRace(r.name)),
+      h('p', { class: 'muted' }, [r.circuit, dateRange(r.sessions)].filter(Boolean).join(' \u00b7 '))),
+    h('div', { class: 'hero-action' },
+      open ? [
+        h('p', { class: 'label' }, 'Picks lock in'),
+        countdownView(r.lockTime, signal, redraw),
+        h('p', { class: 'fine' }, `${dateTime(r.lockTime)} ${zone(r.lockTime)}`),
+        linkButton('#/predict', submitted ? 'Review your picks' : unknown ? 'Open your picks' : done ? 'Finish your picks' : 'Make your picks'),
+        h('p', { class: ['pick-status', submitted && 'ok'] }, submitted ? 'Your picks are in. You can change them until the lock.'
+          : unknown ? 'We could not check your picks. Reload when you are online.'
+          : done ? `${done} of ${fields.length} chosen, not submitted yet.` : 'You have not picked yet.')
+      ] : [
+        h('p', { class: 'label' }, 'Picks are locked'),
+        r.nextSession ? h('p', {}, h('strong', {}, r.nextSession.label), ` starts ${dateTime(r.nextSession.time)}`) : h('p', {}, 'The race weekend is over. Scores follow once results are final.'),
+        h('div', { class: 'button-row' }, linkButton('#/picks', 'See everyone\u2019s picks'), linkButton('#/live', 'Live timing', 'secondary'))
+      ])
+  ];
+}
+
+// The league is only decided once the season is closed, because the champion
+// bonuses are added then and can change the order.
+function seasonHero(r, rows = [], closed) {
+  const table = ranked(rows);
+  const names = place => new Intl.ListFormat('en').format(table.filter(x => x.place === place).map(x => properName(x.name)));
+  const first = names(1);
+  const shared = table.filter(x => x.place === 1).length > 1;
+  const title = !first ? 'That is the season done'
+    : closed ? `${first} ${shared ? 'share the title' : 'wins the league'}` : `${first} ${shared ? 'lead' : 'leads'} after the final race`;
+  return [
+    h('div', { class: 'hero-main' },
+      h('p', { class: 'eyebrow' }, closed ? `${r.season} season complete` : `${r.season} racing complete`),
+      h('h1', { class: 'hero-title' }, title),
+      first && h('p', { class: 'muted' }, `${signed(table[0].total_score)} points after ${plural(r.totalRounds, 'round')}.`,
+        names(2) && ` Second place: ${names(2)}.`),
+      !closed && h('p', { class: 'notice' }, 'Champion bonuses have not been added yet, so the final order can still change.')),
+    h('div', { class: 'hero-action' }, linkButton('#/standings', closed ? 'Final standings' : 'Standings'), linkButton('#/history', 'Past seasons', 'secondary'))
+  ];
+}
+
+export function ranked(rows) {
+  let place = 0;
+  return rows.map((row, i) => { if (!i || row.total_score !== rows[i - 1].total_score) place = i + 1; return { ...row, place }; });
+}
+
+function leaderList(rows) {
+  if (!rows.length) return emptyState('No scores yet', 'The table starts after the first scored round.');
+  const all = ranked(rows);
+  const top = all.slice(0, 5);
+  const mine = all.find(r => r.player_id === state.me.id);
+  if (mine && !top.includes(mine)) top.push(mine);
+  return [h('ol', { class: 'leaders' }, top.map(r => h('li', { class: r === mine && 'is-me' },
+    h('span', { class: ['place', `place-${r.place}`] }, r.place), h('span', { class: 'grow' }, properName(r.name), r === mine && h('small', {}, ' You')),
+    h('b', { class: 'num' }, signed(r.total_score))))), h('a', { class: 'more-link', href: '#/standings' }, 'Full standings')];
+}
+
+function schedule(r) {
+  const sessions = sessionList(r.sessions);
+  if (!sessions.length) return emptyState('Schedule to be confirmed');
+  return h('ul', { class: 'schedule' }, sessions.map(s => {
+    const next = r.nextSession?.key === s.key;
+    return h('li', { class: next ? 'is-next' : new Date(s.time) < new Date() && 'is-past' },
+      h('span', {}, s.label, next && h('span', { class: 'tag tag-red' }, 'Next')), h('time', { datetime: s.time }, dateTime(s.time)));
+  }));
+}
+
+// A forecast has no track temperature, so that figure is left out.
+function weatherFacts(w) {
+  const degrees = value => (value == null ? null : `${Math.round(value)}\u00b0C`);
+  return [['Air', degrees(w.airTemp)], ['Track', degrees(w.trackTemp)], ['Rain', w.raining == null ? null : w.raining ? 'Yes' : 'No'],
+    ['Humidity', w.humidity == null ? null : `${Math.round(w.humidity)}%`], ['Wind', w.windKmh == null ? null : `${Math.round(w.windKmh)} km/h`]];
+}
+
+function trackCard({ r, w }) {
+  const t = r.trackDetails;
+  const facts = [
+    ...(w ? weatherFacts(w) : []),
+    ...(t ? [['Length', t.length], ['Laps', t.laps], ['Corners', t.corners], ['Lap record', t.record]] : [])
+  ].filter(([, v]) => v != null && v !== '');
+  if (!facts.length) return emptyState('No track data', 'Track facts and weather are not available for this race.');
+  return [h('dl', { class: 'stat-grid' }, facts.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
+    w && h('p', { class: 'fine weather-note' }, w.source === 'live' ? `Measured at the track ${dateTime(w.observedAt)}.` : 'Weather is a forecast for the circuit.')];
+}
+
+function newsList(payload) {
+  const items = (payload.items || []).filter(i => /^https?:\/\//.test(i.link || '')).slice(0, 4);
+  if (!items.length) return emptyState('No news right now');
+  return h('ul', { class: 'news' }, items.map(i => h('li', {},
+    /^https:\/\//.test(i.thumbnail || '') && h('img', { src: i.thumbnail, alt: '', loading: 'lazy', on: { error: e => e.target.remove() } }),
+    h('div', {}, h('a', { href: i.link, target: '_blank', rel: 'noopener noreferrer' }, i.title), h('small', { class: 'muted' }, shortDate(i.pubDate))))));
+}

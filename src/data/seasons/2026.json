@@ -1,0 +1,160 @@
+{
+  "season": 2026,
+  "teams": [
+    {
+      "name": "Red Bull Racing",
+      "color": "#4781D7",
+      "drivers": [
+        {
+          "name": "Max Verstappen",
+          "num": 3
+        },
+        {
+          "name": "Isack Hadjar",
+          "num": 6
+        }
+      ]
+    },
+    {
+      "name": "McLaren",
+      "color": "#F47600",
+      "drivers": [
+        {
+          "name": "Lando Norris",
+          "num": 1
+        },
+        {
+          "name": "Oscar Piastri",
+          "num": 81
+        }
+      ]
+    },
+    {
+      "name": "Ferrari",
+      "color": "#ED1131",
+      "drivers": [
+        {
+          "name": "Charles Leclerc",
+          "num": 16
+        },
+        {
+          "name": "Lewis Hamilton",
+          "num": 44
+        }
+      ]
+    },
+    {
+      "name": "Mercedes",
+      "color": "#00D7B6",
+      "drivers": [
+        {
+          "name": "George Russell",
+          "num": 63
+        },
+        {
+          "name": "Kimi Antonelli",
+          "num": 12
+        }
+      ]
+    },
+    {
+      "name": "Aston Martin",
+      "color": "#229971",
+      "drivers": [
+        {
+          "name": "Fernando Alonso",
+          "num": 14
+        },
+        {
+          "name": "Lance Stroll",
+          "num": 18
+        }
+      ]
+    },
+    {
+      "name": "Williams",
+      "color": "#1868DB",
+      "drivers": [
+        {
+          "name": "Carlos Sainz",
+          "num": 55
+        },
+        {
+          "name": "Alexander Albon",
+          "num": 23
+        }
+      ]
+    },
+    {
+      "name": "Alpine",
+      "color": "#00A1E8",
+      "drivers": [
+        {
+          "name": "Pierre Gasly",
+          "num": 10
+        },
+        {
+          "name": "Franco Colapinto",
+          "num": 43
+        }
+      ]
+    },
+    {
+      "name": "Racing Bulls",
+      "color": "#6C98FF",
+      "drivers": [
+        {
+          "name": "Liam Lawson",
+          "num": 30
+        },
+        {
+          "name": "Arvid Lindblad",
+          "num": 41
+        }
+      ]
+    },
+    {
+      "name": "Haas",
+      "color": "#9C9FA2",
+      "drivers": [
+        {
+          "name": "Esteban Ocon",
+          "num": 31
+        },
+        {
+          "name": "Oliver Bearman",
+          "num": 87
+        }
+      ]
+    },
+    {
+      "name": "Audi",
+      "color": "#F50537",
+      "drivers": [
+        {
+          "name": "Nico Hulkenberg",
+          "num": 27
+        },
+        {
+          "name": "Gabriel Bortoleto",
+          "num": 5
+        }
+      ]
+    },
+    {
+      "name": "Cadillac",
+      "color": "#909090",
+      "drivers": [
+        {
+          "name": "Sergio Perez",
+          "num": 11
+        },
+        {
+          "name": "Valtteri Bottas",
+          "num": 77
+        }
+      ]
+    }
+  ],
+  "prizeText": "The overall winner receives ₹500 from each of the other players."
+}

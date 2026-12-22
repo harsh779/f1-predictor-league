@@ -1,0 +1,383 @@
+'use strict';
+// Needs Google Chrome and playwright-core. Set SHOTS=<folder> to save screenshots.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createMock } = require('./mock-server');
+let chromium;
+try { ({ chromium } = require('playwright-core')); } catch { /* reported below */ }
+const PORT = Number(process.env.WEB_TEST_PORT || 4510);
+const BASE = `http://localhost:${PORT}`;
+const SHOTS = process.env.SHOTS;
+
+test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed' }, async t => {
+  const mock = createMock();
+  await new Promise(r => mock.server.listen(PORT, r));
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(async () => { await browser.close(); mock.server.closeAllConnections(); mock.server.close(); });
+  const initial = { ...mock.state };
+  const ready = page => page.waitForFunction(() => !document.querySelector('.boot, main .skeleton'), null, { timeout: 8000 });
+  const open = async (hash = '#/home', set = {}, { width = 390, query = '' } = {}) => {
+    Object.assign(mock.state, initial, { predictions: null, draft: null, seasonPicks: {}, posts: [] }, set);
+    const context = await browser.newContext({ viewport: { width, height: width < 900 ? 844 : 900 } });
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    page.problems = [];
+    page.on('console', m => { if (m.type() === 'error' && !/status of (401|403|500)|ERR_INTERNET|ERR_FAILED|flagcdn|fonts\.g/.test(m.text() + m.location().url)) page.problems.push(m.text()); });
+    page.on('pageerror', e => page.problems.push(e.message));
+    await page.goto(`${BASE}/${query}${hash}`);
+    await ready(page);
+    return page;
+  };
+  const go = async (page, id) => { await page.evaluate(h => { location.hash = h; }, `#/${id}`); await page.waitForSelector(`.screen-${id.split('/')[0]}`); await ready(page); };
+  const shot = async (page, name, fullPage = true) => { if (SHOTS) { await page.waitForTimeout(200); await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage }); } };
+  const text = page => page.locator('main').innerText();
+  const choose = (page, name) => page.locator('.option', { hasText: name }).click();
+
+  await t.test('a pick is drafted, survives a reload, and can be submitted', async () => {
+    const page = await open('#/predict');
+    await page.click('#pick-p1');
+    await shot(page, 'picker-390', false);
+    await choose(page, 'George Russell');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'pick-p1');
+    await page.getByText(/Draft saved/).waitFor();
+    assert.equal(mock.state.draft.p1, 'George Russell');
+    await page.reload();
+    await page.waitForSelector('#pick-p1.is-set');
+    assert.match(await page.innerText('#pick-p1'), /George Russell/);
+    assert.match(await text(page), /1 of 15 chosen/);
+    await page.click('#pick-p2');
+    assert.equal(await page.locator('.option', { hasText: 'George Russell' }).isDisabled(), true);
+    await page.keyboard.press('Escape');
+    for (const id of ['p2', 'p3', 'p10', 'p11', 'p21', 'p22', 'c1', 'c2', 'c5', 'c6', 'c11', 'w_race_loser', 'w_sprint_gainer', 'w_sprint_loser']) {
+      await page.click(`#pick-${id}`); await page.locator('.option:not(:disabled)').first().click();
+    }
+    await page.getByRole('button', { name: 'Submit picks' }).click();
+    await page.getByRole('button', { name: 'Submitted' }).waitFor();
+    assert.equal(mock.state.predictions.w_race_loser, mock.state.predictions.w_sprint_gainer, 'one driver may fill two wildcards');
+    await page.click('#pick-p1');
+    const other = page.locator('.option:not(:disabled):not([aria-pressed=true])').first();
+    const changed = await other.locator('.option-name').innerText(); await other.click();
+    await page.getByRole('button', { name: 'Submit changes' }).waitFor();
+    await page.getByText(/Draft saved/).waitFor();
+    await page.reload();
+    await page.getByRole('button', { name: 'Submit changes' }).waitFor();
+    assert.match(await page.innerText('#pick-p1'), new RegExp(changed), 'unsent changes to submitted picks are kept');
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
+  await t.test('leaving straight after a pick still saves the draft', async () => {
+    const page = await open('#/predict');
+    await page.click('#pick-p3'); await choose(page, 'Oscar Piastri');
+    await go(page, 'home'); await page.waitForTimeout(300);
+    assert.equal(mock.state.draft?.p3, 'Oscar Piastri');
+    await page.context().close();
+  });
+
+  await t.test('driver names open career details, and focus returns', async () => {
+    const page = await open('#/picks', { scenario: 'locked' }, { width: 1440 });
+    const link = page.locator('.table-picks .text-btn').first();
+    await link.click();
+    await page.getByText('Career totals as of March 2026').waitFor();
+    await shot(page, 'driver-1440', false);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog', { state: 'detached' });
+    assert.equal(await link.evaluate(el => el === document.activeElement), true);
+    await page.context().close();
+  });
+
+  await t.test('live telemetry opens, streams, and closes its stream', async () => {
+    const page = await open('#/live', { scenario: 'live', streams: 0 });
+    await page.getByRole('button', { name: 'Charles Leclerc, live details' }).click();
+    await page.getByText('Live telemetry').waitFor();
+    assert.match(await page.innerText('.gauges'), /287/);
+    await shot(page, 'telemetry-live-390', false);
+    assert.equal(mock.state.streams, 1);
+    await page.getByRole('button', { name: 'Close' }).click(); await page.waitForTimeout(300);
+    assert.equal(mock.state.streams, 0);
+    await page.context().close();
+  });
+
+  await t.test('the archive chart is visible and drawn, and empty sessions are skipped', async () => {
+    const page = await open('#/live', {}, { width: 1440 });
+    assert.match(await text(page), /Latest result: Japanese GP, Race/);
+    await page.getByRole('button', { name: /telemetry chart/ }).first().click();
+    await page.waitForSelector('canvas.chart'); await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => { const c = document.querySelector('canvas'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v); }), true);
+    await shot(page, 'telemetry-chart-1440', false);
+    await page.context().close();
+  });
+
+  const choose1 = async (page, id, name) => { await page.click(`#pick-${id}`); await page.locator('.option', { hasText: name }).first().click(); };
+  const full = { p1: 'George Russell', p2: 'Kimi Antonelli', p3: 'Charles Leclerc', p10: 'Pierre Gasly', p11: 'Liam Lawson', p21: 'Fernando Alonso', p22: 'Lance Stroll', c1: 'Mercedes', c2: 'Ferrari', c5: 'Haas', c6: 'Racing Bulls', c11: 'Cadillac', w_race_loser: 'Lando Norris', w_sprint_gainer: 'Lando Norris', w_sprint_loser: 'Lando Norris' };
+
+  await t.test('a pick changed while submitting is never shown as submitted', async () => {
+    const page = await open('#/predict', { draft: { ...full, saved_at: new Date().toISOString() }, delayPost: 1200 });
+    await page.getByRole('button', { name: 'Submit picks' }).click();
+    await choose1(page, 'p1', 'Oscar Piastri');
+    await page.getByText('without the change you just made').waitFor();
+    const sent = mock.state.posts.find(item => item.path === '/predict').data;
+    assert.deepEqual([sent.p1, sent.race_slug], ['George Russell', 'miami']);
+    assert.equal(await page.locator('.submit-bar .btn').innerText(), 'Submit changes');
+    assert.equal(await page.locator('.submit-bar .btn').isEnabled(), true);
+    await page.getByText('Draft saved').waitFor(); // or the draft would arrive in the next test
+    await page.context().close();
+  });
+
+  await t.test('picks of another race are never shown as picks for this one', async () => {
+    const page = await open('#/predict', { predictions: { ...full, submitted_at: new Date().toISOString() } });
+    await page.getByText('Your submitted picks').waitFor();
+    Object.assign(mock.state, { slug: 'next-race', fail: '/api/my-prediction' });
+    await page.reload();
+    await page.getByText('We could not check whether you already submitted').waitFor();
+    assert.equal(await page.locator('.pick.is-set').count(), 0);
+    assert.equal(await page.locator('#offline-banner').isVisible(), true);
+    await go(page, 'home');
+    await page.getByText('We could not check your picks').waitFor();
+    assert.doesNotMatch(await text(page), /Your picks are in|You have not picked yet/);
+    mock.state.fail = null;
+    await page.context().close();
+  });
+
+  await t.test('champion picks only look saved when they are', async () => {
+    const page = await open('#/predict', { failPost: '/api/season-picks' });
+    await choose1(page, 'season_driver', 'Lando Norris');
+    await page.getByText('Not saved yet').waitFor();
+    await choose1(page, 'season_constructor', 'McLaren');
+    await page.getByText(/^Not saved\. The server had a problem/).waitFor();
+    mock.state.failPost = null;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await page.getByText('Saved. You can change them until the lock.').waitFor();
+    assert.equal(mock.state.seasonPicks.season_driver, 'Lando Norris');
+    await page.context().close();
+  });
+
+  await t.test('the countdown follows the server and does not flood it at the lock', async () => {
+    const page = await open('#/home', { serverAhead: 29 });
+    assert.match(await page.locator('.countdown').innerText(), /^0\s*days\s*(0|1)\s*hours/);
+    let requests = 0;
+    page.on('request', request => { if (request.url().includes('/api/next-race')) requests += 1; });
+    mock.state.serverAhead = 31; // past the lock while the server still says open
+    await page.reload();
+    requests = 0;
+    await page.waitForTimeout(6000);
+    assert.ok(requests <= 3, `${requests} requests in six seconds`);
+    await page.context().close();
+  });
+
+  await t.test('every block on the Predict screen is separated from the one above it', async () => {
+    for (const width of [390, 1440]) {
+      const page = await open('#/predict', {}, { width });
+      await page.locator('.submit-bar').waitFor();
+      await page.locator('.card-champions').waitFor();
+      const gaps = await page.evaluate(() => {
+        const box = selector => document.querySelector(selector).getBoundingClientRect();
+        const blocks = [box('.card-champions'), box('.pick-body > .page-head'), box('.pick-groups')].sort((a, b) => a.top - b.top);
+        return blocks.slice(1).map((block, i) => Math.round(block.top - blocks[i].bottom));
+      });
+      assert.ok(gaps.every(gap => gap >= 12), `at ${width}: gaps ${gaps}`);
+      await page.context().close();
+    }
+  });
+
+  await t.test('the submit bar is always in view above the navigation', async () => {
+    const page = await open('#/predict', {}, { width: 390, height: 664 });
+    for (const y of [0, 400, 1200]) {
+      await page.evaluate(top => scrollTo(0, top), y);
+      await page.waitForTimeout(100);
+      const { bar, nav } = await page.evaluate(() => ({ bar: document.querySelector('.submit-bar').getBoundingClientRect().bottom, nav: document.querySelector('.tabbar').getBoundingClientRect().top }));
+      assert.ok(bar <= nav, `at ${y}: bar ends at ${bar}, navigation starts at ${nav}`);
+    }
+    await page.context().close();
+  });
+
+  await t.test('round scores load when a player is opened', async () => {
+    const page = await open('#/standings', {}, { width: 1440 });
+    await page.getByRole('button', { name: 'Round scores for Asha Rao' }).click();
+    await page.getByText('Adjustment: Late email picks').waitFor();
+    await shot(page, 'standings-expanded-1440');
+    await page.context().close();
+  });
+
+  await t.test('Home puts the track first and the league leaders last', async () => {
+    const titles = page => page.locator('main .card-title:visible').allInnerTexts();
+    for (const width of [390, 1440]) {
+      const page = await open('#/home', {}, { width });
+      assert.deepEqual(await titles(page), ['Track and weather', 'Weekend schedule', 'Paddock news', 'League leaders']);
+      const tops = await page.locator('main .card').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().top));
+      assert.equal(Math.max(...tops), tops.at(-1), 'the leaders are below everything else');
+      await shot(page, `home-order-${width}`);
+      assert.deepEqual(page.problems, []);
+      await page.context().close();
+    }
+    const page = await open('#/home', { scenario: 'complete' });
+    assert.deepEqual(await titles(page), ['Paddock news', 'League leaders']);
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
+  await t.test('a forecast never shows a track temperature', async () => {
+    const page = await open('#/home', { forecast: true });
+    const card = page.locator('.card', { hasText: 'Track and weather' });
+    assert.match(await card.innerText(), /22°C/);
+    assert.equal(await card.locator('dt', { hasText: /^Track$/ }).count(), 0);
+    await page.context().close();
+  });
+
+  await t.test('offline shows saved data, never the login screen', async () => {
+    const page = await open('#/home');
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await go(page, 'standings');
+    await page.context().setOffline(true);
+    await page.reload(); await page.waitForSelector('.table-league');
+    assert.equal(await page.locator('.auth').count(), 0);
+    assert.match(await page.innerText('#offline-banner'), /^You are offline/);
+    assert.equal(await page.evaluate(() => scrollY), 0, 'the banner does not push the page under itself');
+    assert.ok(await page.evaluate(() => document.querySelector('#offline-banner').getBoundingClientRect().top >= document.querySelector('#topbar').getBoundingClientRect().bottom - 1), 'the banner is not hidden by the header');
+    await shot(page, 'offline-390', false);
+    await go(page, 'rules'); assert.match(await text(page), /Deadline/);
+    await go(page, 'predict'); assert.match(await text(page), /No connection/, 'data never loaded is explained');
+    await page.context().setOffline(false);
+    await go(page, 'standings'); await page.waitForSelector('#offline-banner', { state: 'hidden' });
+    await page.context().close();
+  });
+
+  await t.test('a new server version offers one update', async () => {
+    const page = await open('#/home');
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    mock.state.version = '9.9.1';
+    await page.reload();
+    await page.getByRole('button', { name: 'Update' }).click();
+    await page.waitForFunction(async () => (await caches.keys()).join() === 'league-shell-9.9.1');
+    await page.waitForSelector('.hero-title');
+    assert.equal(await page.getByRole('button', { name: 'Update' }).count(), 0);
+    await page.context().close();
+  });
+
+  await t.test('an app that stayed open learns about a new version once', async () => {
+    const page = await open('#/standings');
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    mock.state.version = '9.9.2';
+    const away = () => page.evaluate(() => {
+      const now = Date.now();
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      Date.now = () => now + 120_000;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden;
+    });
+    await away();
+    await page.getByRole('button', { name: 'Update' }).waitFor();
+    await away();
+    await page.waitForTimeout(800);
+    assert.equal(await page.getByRole('button', { name: 'Update' }).count(), 1, 'the same version is offered once');
+    await page.getByRole('button', { name: 'Update' }).click();
+    await page.waitForFunction(async () => (await caches.keys()).join() === 'league-shell-9.9.2');
+    await page.waitForSelector('.table-league');
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
+  await t.test('sign-in errors are explained, and server errors keep the session', async () => {
+    const page = await open('', { signedIn: false }, { query: '?error=name_pending' });
+    assert.match(await page.innerText('[role=alert]'), /administrator has been asked/);
+    assert.equal(new URL(page.url()).search, '');
+    await shot(page, 'auth-390');
+    await page.context().close();
+    const broken = await open('#/home', { fail: '/api/me' });
+    assert.equal(await broken.locator('.auth').count(), 0);
+    mock.state.fail = null;
+    await broken.getByRole('button', { name: 'Try again' }).click();
+    await broken.waitForSelector('.hero-title');
+    await broken.context().close();
+  });
+
+  await t.test('no winner is declared until the season is closed', async () => {
+    const page = await open('#/home', { scenario: 'complete' });
+    assert.match(await text(page), /Asha Rao leads after the final race[\s\S]*bonuses have not been added/);
+    await page.context().close();
+    const closed = await open('#/home', { scenario: 'complete', closed: true });
+    assert.match(await text(closed), /Asha Rao wins the league[\s\S]*Second place: Ben Carter and Chen Li/);
+    await closed.context().close();
+  });
+
+  await t.test('one failed section can be retried without breaking the page', async () => {
+    const page = await open('#/home', { fail: '/api/season-leaderboard' });
+    assert.match(await text(page), /Miami/);
+    mock.state.fail = null;
+    await page.getByRole('button', { name: 'Try again' }).first().click();
+    await page.waitForSelector('.leaders');
+    await page.context().close();
+  });
+
+  await t.test('hostile names stay plain text everywhere', async () => {
+    const page = await open('#/home', { scenario: 'locked' }, { width: 1440 });
+    for (const id of ['standings', 'picks', 'admin']) {
+      await go(page, id);
+      assert.match(await text(page), /onerror=window\.pwned=1/i, id);
+    }
+    assert.equal(await page.evaluate(() => window.pwned), undefined);
+    assert.equal(await page.locator('main img[src="x"], a[href^="javascript"]').count(), 0);
+    await page.context().close();
+  });
+
+  await t.test('players cannot open administration', async () => {
+    const page = await open('#/admin', { isAdmin: false });
+    assert.match(await text(page), /Picks lock in/);
+    await page.context().close();
+  });
+
+  await t.test('admin actions confirm first and send the agreed requests', async () => {
+    const page = await open('#/admin', {}, { width: 1440 });
+    const row = page.locator('.table-races tr', { hasText: 'Japanese' });
+    await row.getByRole('button', { name: 'Score', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(mock.state.posts.length, 0);
+    await row.getByRole('button', { name: 'Score', exact: true }).click();
+    await page.getByRole('button', { name: 'Score round' }).click(); await page.getByText('Scored.', { exact: true }).waitFor();
+    assert.deepEqual(mock.state.posts[0], { path: '/api/finalize', data: { round: 3 } });
+    await ready(page);
+    await page.locator('.table-races tr', { hasText: 'Chinese' }).getByRole('button', { name: 'Do not count' }).click();
+    await page.locator('dialog').getByRole('button', { name: 'Do not count' }).click(); await page.getByText('Round marked as not counting.').waitFor();
+    assert.deepEqual(mock.state.posts[1], { path: '/api/admin/dismiss-race', data: { round: 2 } });
+    await ready(page);
+    await row.getByRole('button', { name: 'Enter results' }).click();
+    await shot(page, 'admin-results-1440', false);
+    for (let i = 0; i < 22; i += 1) { await page.fill(`[name="race.${i}.grid"]`, String(22 - i)); await page.fill(`[name="race.${i}.position"]`, String(i + 1)); }
+    await page.getByRole('button', { name: 'Save results' }).click(); await page.getByText('Results saved').waitFor();
+    const sent = mock.state.posts.at(-1);
+    assert.equal(sent.path, '/api/admin/race-result');
+    assert.equal(sent.data.round, 3);
+    assert.deepEqual(sent.data.results[0], { position: 1, driver: 'Max Verstappen', team: 'Red Bull Racing', grid: 22, retired: false });
+    assert.equal(sent.data.sprint, null);
+    await ready(page);
+    await page.getByText('All other rounds').click();
+    await page.locator('.table-races tr', { hasText: 'Australian' }).getByRole('button', { name: 'Score again' }).click();
+    await page.locator('dialog').getByRole('button', { name: 'Score again' }).click();
+    await page.getByText('Round 1 changes').waitFor();
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
+  for (const width of [390, 768, 1440]) {
+    await t.test(`every screen is clean at ${width}px`, async () => {
+      const cases = [['home', 'open'], ['home', 'locked'], ['home', 'complete'], ['predict', 'open'], ['predict', 'locked'], ['predict', 'complete'], ['picks', 'open'], ['picks', 'locked'], ['live', 'live'], ['live', 'open'], ['standings', 'open'], ['standings/drivers', 'open'], ['standings/constructors', 'open'], ['calendar', 'open'], ['grid', 'open'], ['rules', 'open'], ['history', 'open'], ['more', 'open'], ['admin', 'open']];
+      for (const [id, scenario] of cases) {
+        const page = await open(`#/${id}`, { scenario, predictions: scenario === 'locked' ? pickAll : null }, { width });
+        assert.deepEqual(page.problems, [], `${id} ${scenario}`);
+        const layout = await page.evaluate(() => ({
+          overflow: document.documentElement.scrollWidth > innerWidth,
+          clipped: [...document.querySelectorAll('.topnav a, .tabbar a span, .btn')].filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map(e => e.textContent),
+          unnamed: [...document.querySelectorAll('button, a, input, select, textarea')].filter(e => e.offsetParent && !e.textContent.trim() && !e.getAttribute('aria-label') && !e.labels?.length).length,
+          duplicateIds: [...document.querySelectorAll('[id]')].map(e => e.id).filter((id, i, all) => all.indexOf(id) !== i),
+          headings: document.querySelectorAll('main h1').length > 0 || Boolean(document.querySelector('main .state'))
+        }));
+        assert.deepEqual(layout, { overflow: false, clipped: [], unnamed: 0, duplicateIds: [], headings: true }, `${id} ${scenario}`);
+        if (width !== 768) await shot(page, `${id.replace('/', '-')}-${scenario}-${width}`);
+        await page.context().close();
+      }
+    });
+  }
+});
+const pickAll = { p1: 'George Russell', p2: 'Kimi Antonelli', p3: 'Charles Leclerc', p10: 'Pierre Gasly', p11: 'Liam Lawson', p21: 'Fernando Alonso', p22: 'Lance Stroll', c1: 'Mercedes', c2: 'Ferrari', c5: 'Haas', c6: 'Racing Bulls', c11: 'Aston Martin', w_race_loser: 'Lando Norris', w_sprint_gainer: 'Max Verstappen', w_sprint_loser: 'Oscar Piastri' };

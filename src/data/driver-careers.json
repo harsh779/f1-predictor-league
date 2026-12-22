@@ -1,0 +1,258 @@
+{
+ "as_of": "2026-12",
+ "source": "https://www.formula1.com/en/drivers",
+ "drivers": {
+  "Max Verstappen": {
+   "nationality": "Dutch",
+   "debut": 2015,
+   "dob": "1997-09-30",
+   "championships": 4,
+   "wins": 76,
+   "podiums": 141,
+   "poles": 51,
+   "races": 256,
+   "rookie": false
+  },
+  "Isack Hadjar": {
+   "nationality": "French",
+   "debut": 2025,
+   "dob": "2004-09-28",
+   "championships": 0,
+   "wins": 0,
+   "podiums": 4,
+   "poles": 1,
+   "races": 43,
+   "rookie": false
+  },
+  "Lando Norris": {
+   "nationality": "British",
+   "debut": 2019,
+   "dob": "1999-11-13",
+   "championships": 1,
+   "wins": 14,
+   "podiums": 51,
+   "poles": 20,
+   "races": 174,
+   "rookie": false
+  },
+  "Oscar Piastri": {
+   "nationality": "Australian",
+   "debut": 2023,
+   "dob": "2001-04-06",
+   "championships": 0,
+   "wins": 9,
+   "podiums": 31,
+   "poles": 6,
+   "races": 91,
+   "rookie": false
+  },
+  "Charles Leclerc": {
+   "nationality": "Monegasque",
+   "debut": 2018,
+   "dob": "1997-10-16",
+   "championships": 0,
+   "wins": 9,
+   "podiums": 56,
+   "poles": 27,
+   "races": 194,
+   "rookie": false
+  },
+  "Lewis Hamilton": {
+   "nationality": "British",
+   "debut": 2007,
+   "dob": "1985-01-07",
+   "championships": 7,
+   "wins": 106,
+   "podiums": 209,
+   "poles": 105,
+   "races": 403,
+   "rookie": false
+  },
+  "George Russell": {
+   "nationality": "British",
+   "debut": 2019,
+   "dob": "1998-02-15",
+   "championships": 0,
+   "wins": 8,
+   "podiums": 33,
+   "poles": 14,
+   "races": 175,
+   "rookie": false
+  },
+  "Kimi Antonelli": {
+   "nationality": "Italian",
+   "debut": 2025,
+   "dob": "2006-08-25",
+   "championships": 1,
+   "wins": 10,
+   "podiums": 21,
+   "poles": 7,
+   "races": 47,
+   "rookie": false
+  },
+  "Fernando Alonso": {
+   "nationality": "Spanish",
+   "debut": 2001,
+   "dob": "1981-07-29",
+   "championships": 2,
+   "wins": 32,
+   "podiums": 106,
+   "poles": 22,
+   "races": 450,
+   "rookie": false
+  },
+  "Lance Stroll": {
+   "nationality": "Canadian",
+   "debut": 2017,
+   "dob": "1998-10-29",
+   "championships": 0,
+   "wins": 0,
+   "podiums": 3,
+   "poles": 1,
+   "races": 212,
+   "rookie": false
+  },
+  "Carlos Sainz": {
+   "nationality": "Spanish",
+   "debut": 2015,
+   "dob": "1994-09-01",
+   "championships": 0,
+   "wins": 4,
+   "podiums": 29,
+   "poles": 6,
+   "races": 252,
+   "rookie": false
+  },
+  "Alexander Albon": {
+   "nationality": "Thai",
+   "debut": 2019,
+   "dob": "1996-03-23",
+   "championships": 0,
+   "wins": 0,
+   "podiums": 2,
+   "poles": 0,
+   "races": 149,
+   "rookie": false
+  },
+  "Pierre Gasly": {
+   "nationality": "French",
+   "debut": 2017,
+   "dob": "1996-02-07",
+   "championships": 0,
+   "wins": 1,
+   "podiums": 5,
+   "poles": 1,
+   "races": 200,
+   "rookie": false
+  },
+  "Franco Colapinto": {
+   "nationality": "Argentine",
+   "debut": 2024,
+   "dob": "2003-05-27",
+   "championships": 0,
+   "wins": 0,
+   "podiums": 0,
+   "poles": 0,
+   "races": 49,
+   "rookie": false
+  },
+  "Liam Lawson": {
+   "nationality": "New Zealander",
+   "debut": 2023,
+   "dob": "2002-02-11",
+   "championships": 0,
+   "wins": 0,
+   "podiums": 0,
+   "poles": 0,
+   "races": 58,
+   "rookie": false
+  },
+  "Arvid Lindblad": {
+   "nationality": "British",
+   "debut": 2026,
+   "dob": "2007-08-08",
+   "championships": 0,
+   "wins": 0,
+   "podiums": 0,
+   "poles": 0,
+   "races": 22,
+   "rookie": false
+  },
+  "Oliver Bearman": {
+   "nationality": "British",
+   "debut": 2024,
+   "dob": "2005-05-08",
+   "championships": 0,
+   "wins": 0,
+   "podiums": 0,
+   "poles": 0,
+   "races": 50,
+   "rookie": false
+  },
+  "Rafael Camara": {
+   "nationality": "Brazilian",
+   "debut": null,
+   "dob": "2005-05-05",
+   "championships": 0,
+   "wins": 0,
+   "podiums": 0,
+   "poles": 0,
+   "races": 4,
+   "rookie": false
+  },
+  "Nico Hulkenberg": {
+   "nationality": "German",
+   "debut": 2010,
+   "dob": "1987-08-19",
+   "championships": 0,
+   "wins": 0,
+   "podiums": 1,
+   "poles": 1,
+   "races": 272,
+   "rookie": false
+  },
+  "Gabriel Bortoleto": {
+   "nationality": "Brazilian",
+   "debut": 2025,
+   "dob": "2004-10-14",
+   "championships": 0,
+   "wins": 0,
+   "podiums": 0,
+   "poles": 0,
+   "races": 46,
+   "rookie": false
+  },
+  "Sergio Perez": {
+   "nationality": "Mexican",
+   "debut": 2011,
+   "dob": "1990-01-26",
+   "championships": 0,
+   "wins": 6,
+   "podiums": 39,
+   "poles": 3,
+   "races": 304,
+   "rookie": false
+  },
+  "Valtteri Bottas": {
+   "nationality": "Finnish",
+   "debut": 2013,
+   "dob": "1989-08-28",
+   "championships": 0,
+   "wins": 10,
+   "podiums": 67,
+   "poles": 20,
+   "races": 268,
+   "rookie": false
+  },
+  "Esteban Ocon": {
+   "nationality": "French",
+   "dob": "1996-09-17",
+   "championships": 0,
+   "wins": 1,
+   "podiums": 4,
+   "poles": 0,
+   "races": 182,
+   "debut": 2016
+  }
+ }
+}

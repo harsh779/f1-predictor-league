@@ -1,0 +1,199 @@
+'use strict';
+
+const { AppError } = require('./errors');
+const { cleanPicks, validatePicks, normalizeName, normalizeTeam, RULES } = require('./rules');
+const { raceStart } = require('./calendar');
+const { withDistinctName } = require('./players');
+
+/** Picks, drafts, champion picks and standings for one season. */
+function createLeague({ db, calendar, players, season, seasonData, now = Date.now, onChange = () => {} }) {
+    const timestamp = () => new Date(now()).toISOString();
+    const joinStatement = playerId => ({ sql: 'INSERT INTO entrants (season, player_id, joined_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', args: [season, playerId, timestamp()] });
+
+    function checked(raw, race) {
+        const picks = cleanPicks(raw);
+        const problem = validatePicks(picks, { teams: seasonData.teams, hasSprint: race.hasSprint });
+        if (problem) throw new AppError(400, 'INVALID_PICKS', `${problem}.`);
+        return picks;
+    }
+
+    /** The statements that store one submission. Sent as one batch, so nobody waits for anybody's round trips. */
+    function pickStatements(race, playerId, picks, source) {
+        const at = timestamp();
+        const text = JSON.stringify(picks);
+        return [
+            {
+                sql: `INSERT INTO predictions (season, race_slug, player_id, round, picks, submitted_at) VALUES (?, ?, ?, ?, ?, ?)
+                      ON CONFLICT (season, race_slug, player_id) DO UPDATE SET round = excluded.round, picks = excluded.picks, submitted_at = excluded.submitted_at`,
+                args: [season, race.slug, playerId, race.round, text, at]
+            },
+            {
+                sql: 'INSERT INTO prediction_log (season, race_slug, player_id, round, picks, source, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                args: [season, race.slug, playerId, race.round, text, source, at]
+            },
+            joinStatement(playerId)
+        ];
+    }
+
+    /** The race that accepts picks. `expected` is the race the player was looking at. */
+    async function openRace(at = now(), expected = null) {
+        const { race, seasonComplete } = await calendar.current();
+        if (expected && expected !== race.slug) throw new AppError(409, 'RACE_CHANGED', `Picks are now open for ${race.name}. Please check your picks for this race.`);
+        if (seasonComplete) throw new AppError(403, 'SEASON_COMPLETE', `The ${season} season is over.`);
+        if (calendar.isLocked(race, at)) throw new AppError(403, 'PICKS_LOCKED', `Picks for ${race.name} are locked.`);
+        return race;
+    }
+
+    async function importPicks(race, submissions, source, { replace = false } = {}) {
+        if (!Array.isArray(submissions) || !submissions.length || submissions.length > 1000) {
+            throw new AppError(400, 'INVALID_IMPORT', 'Provide between 1 and 1000 submissions.');
+        }
+        const prepared = submissions.map((submission, index) => {
+            try {
+                return { picks: checked(submission, race) };
+            } catch (error) {
+                throw new AppError(400, 'INVALID_IMPORT', `Entry ${index + 1} (${submission?.user_name || submission?.player_id || 'no name'}): ${error.message}`);
+            }
+        });
+        const playerIds = await players.resolveForImport(submissions);
+        await db.batch([
+            // Replaced picks stay in prediction_log.
+            ...(replace ? [{ sql: 'DELETE FROM predictions WHERE season = ? AND race_slug = ?', args: [season, race.slug] }] : []),
+            ...prepared.flatMap(({ picks }, index) => pickStatements(race, playerIds[index], picks, source))
+        ]);
+        return prepared.length;
+    }
+
+    const readPicks = row => ({ ...JSON.parse(row.picks), submitted_at: row.submitted_at });
+
+    return {
+        openRace,
+
+        async submit(playerId, raw, receivedAt) {
+            const race = await openRace(receivedAt, raw?.race_slug);
+            const picks = checked(raw, race);
+            await db.batch([...pickStatements(race, playerId, picks, 'player-submit'),
+                { sql: 'DELETE FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', args: [season, race.slug, playerId] }]);
+            onChange('prediction-submit');
+        },
+
+        async mine(playerId) {
+            const { race } = await calendar.current();
+            const row = await db.get('SELECT picks, submitted_at FROM predictions WHERE season = ? AND race_slug = ? AND player_id = ?', [season, race.slug, playerId]);
+            return row && { season, race_slug: race.slug, ...readPicks(row) };
+        },
+
+        async saveDraft(playerId, raw) {
+            const race = await openRace(now(), raw?.race_slug);
+            const at = timestamp();
+            await db.run(`INSERT INTO drafts (season, race_slug, player_id, picks, saved_at) VALUES (?, ?, ?, ?, ?)
+                          ON CONFLICT (season, race_slug, player_id) DO UPDATE SET picks = excluded.picks, saved_at = excluded.saved_at`,
+            [season, race.slug, playerId, JSON.stringify(cleanPicks(raw)), at]);
+            return at;
+        },
+
+        async draft(playerId) {
+            const { race } = await calendar.current();
+            const row = await db.get('SELECT picks, saved_at FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', [season, race.slug, playerId]);
+            return row && { season, race_slug: race.slug, ...JSON.parse(row.picks), saved_at: row.saved_at };
+        },
+
+        /** Everyone's picks for the latest locked race. Administrators also see open ones. */
+        async visiblePicks(viewerIsAdmin) {
+            const { race: current, races } = await calendar.current();
+            let race = current;
+            if (!calendar.isLocked(current)) {
+                const previous = races.find(item => item.round === current.round - 1);
+                const waiting = previous && await db.get(`SELECT 1 AS yes FROM predictions p WHERE season = ? AND race_slug = ? AND NOT EXISTS
+                    (SELECT 1 FROM finalizations f WHERE f.season = p.season AND f.race_slug = p.race_slug AND f.status IN ('completed', 'dismissed'))`, [season, previous.slug]);
+                if (waiting) race = previous;
+                else if (!viewerIsAdmin) throw new AppError(403, 'PICKS_HIDDEN', 'Everyone\'s picks appear here once predictions lock.');
+            }
+            const rows = await db.all(`SELECT p.player_id, pl.name AS user_name, p.picks, p.submitted_at, p.round
+                                       FROM predictions p JOIN players pl ON pl.id = p.player_id
+                                       WHERE p.season = ? AND p.race_slug = ? ORDER BY pl.name COLLATE NOCASE`, [season, race.slug]);
+            return rows.map(row => ({ ...row, name: row.user_name })).map(withDistinctName).map(row => ({ player_id: row.player_id, user_name: row.name, round: row.round, race_name: race.name, ...readPicks(row) }));
+        },
+
+        async seasonPicks(playerId) {
+            const [row, lock] = await Promise.all([
+                db.get('SELECT driver, constructor FROM season_picks WHERE season = ? AND player_id = ?', [season, playerId]), calendar.seasonLock()]);
+            return {
+                season_driver: row?.driver || null, season_constructor: row?.constructor || null,
+                seasonLockTime: lock?.lockTime.toISOString() || null, seasonLocked: !lock || now() >= lock.lockTime.getTime()
+            };
+        },
+
+        async saveSeasonPicks(playerId, { season_driver: driver, season_constructor: constructor } = {}, receivedAt = now()) {
+            const lock = await calendar.seasonLock();
+            if (!lock || receivedAt >= lock.lockTime.getTime()) throw new AppError(403, 'SEASON_PICKS_LOCKED', 'Champion picks are locked for this season.');
+            const team = seasonData.teams.find(item => normalizeTeam(item.name) === normalizeTeam(constructor));
+            const name = seasonData.teams.flatMap(item => item.drivers).find(item => normalizeName(item.name) === normalizeName(driver))?.name;
+            if (!team || !name) throw new AppError(400, 'INVALID_PICKS', 'Choose a driver and a constructor from this season\'s grid.');
+            // Champion picks alone do not enter anyone into the races. The first race pick does.
+            await db.run(`INSERT INTO season_picks (season, player_id, driver, constructor, saved_at) VALUES (?, ?, ?, ?, ?)
+                          ON CONFLICT (season, player_id) DO UPDATE SET driver = excluded.driver, constructor = excluded.constructor, saved_at = excluded.saved_at`,
+            [season, playerId, name, team.name, timestamp()]);
+            onChange('season-picks');
+        },
+
+        standings: (forSeason = season) => db.all(`
+            SELECT p.id AS player_id, p.name, p.is_vip, COALESCE(SUM(s.score), 0) AS total_score, sp.driver AS season_driver, sp.constructor AS season_constructor
+            FROM entrants e JOIN players p ON p.id = e.player_id
+            LEFT JOIN score_entries s ON s.player_id = p.id AND s.season = e.season
+            LEFT JOIN season_picks sp ON sp.player_id = p.id AND sp.season = e.season
+            WHERE e.season = ? GROUP BY p.id ORDER BY total_score DESC, p.name COLLATE NOCASE`, [forSeason])
+            .then(rows => rows.map(withDistinctName).map(row => ({ ...row, is_vip: Boolean(row.is_vip) }))),
+
+        /** Standings as players may see them: champion picks stay secret until they lock. */
+        async publicStandings(forSeason = season) {
+            const [rows, lock] = await Promise.all([this.standings(forSeason), forSeason === season ? calendar.seasonLock().catch(() => null) : null]);
+            const open = forSeason === season && (!lock || now() < lock.lockTime.getTime());
+            return open ? rows.map(row => ({ ...row, season_driver: null, season_constructor: null })) : rows;
+        },
+
+        scoresOf: (playerId, forSeason = season) => db.all(`SELECT kind, round, race_name, score, note FROM score_entries
+            WHERE season = ? AND player_id = ? ORDER BY COALESCE(round, 999), id`, [forSeason, Number(playerId) || 0]),
+
+        async seasons() {
+            const rows = await db.all(`SELECT s.season, s.status, s.driver_champion, s.constructor_champion, p.name AS winner
+                                       FROM seasons s LEFT JOIN players p ON p.id = s.winner_id ORDER BY s.season DESC`);
+            return Promise.all(rows.map(async row => {
+                const table = await this.standings(row.season);
+                return { ...row, players: table.length };
+            }));
+        },
+
+        /** Import for the open race, optionally replacing everything already submitted for it. */
+        async importForOpenRace(submissions, replace) {
+            const race = await openRace();
+            const imported = await importPicks(race, submissions, 'admin-import', { replace });
+            onChange('admin-import');
+            return { race, imported };
+        },
+        importForRace: importPicks,
+
+        /** Bring back the latest logged picks for a race that has not been scored. */
+        async restoreFromLog(race) {
+            const done = await db.get("SELECT 1 AS yes FROM finalizations WHERE season = ? AND race_slug = ? AND status = 'completed'", [season, race.slug]);
+            if (done) throw new AppError(409, 'ALREADY_SCORED', `${race.name} is already scored.`);
+            const { rowsAffected } = await db.run(`
+                INSERT INTO predictions (season, race_slug, player_id, round, picks, submitted_at)
+                SELECT season, race_slug, player_id, ?, picks, saved_at FROM prediction_log l
+                WHERE season = ? AND race_slug = ? AND id = (SELECT MAX(id) FROM prediction_log m WHERE m.season = l.season AND m.race_slug = l.race_slug AND m.player_id = l.player_id)
+                  AND EXISTS (SELECT 1 FROM players p WHERE p.id = l.player_id)
+                ON CONFLICT DO NOTHING`, [race.round, season, race.slug]);
+            return rowsAffected;
+        },
+
+        async overview() {
+            const { race, races, seasonComplete } = await calendar.current();
+            const { status } = await db.get('SELECT status FROM seasons WHERE season = ?', [season]);
+            const started = now() >= ((await calendar.seasonLock())?.lockTime.getTime() ?? raceStart(races[0]));
+            return { race, races, status: status === 'closed' || seasonComplete ? 'complete' : started ? 'active' : 'upcoming', seasonComplete };
+        },
+        rules: RULES
+    };
+}
+
+module.exports = { createLeague };

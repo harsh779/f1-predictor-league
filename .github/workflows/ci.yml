@@ -1,0 +1,30 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:web
+      - name: Get the data service for the simulated season
+        uses: actions/checkout@v4
+        with:
+          repository: harsh779/f1-live-api
+          path: f1-live-api
+      - run: npm ci
+        working-directory: f1-live-api
+      - run: npm run test:weekend
+        env:
+          F1_LIVE_API_DIR: ${{ github.workspace }}/f1-live-api
+      - run: npm audit --omit=dev --audit-level=high
