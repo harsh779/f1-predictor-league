@@ -162,3 +162,45 @@ test('an embedded data service gets a private address, its own key and only its 
     assert.deepEqual(Object.keys(child).filter(key => /JWT|GOOGLE|DISCORD|APP_URL/.test(key)), []);
     assert.equal(childEnv(config, { ...env, DATA_SERVICE_DATABASE_URL: 'libsql://own' }).TURSO_AUTH_TOKEN, '', 'the token of one database is never sent to another');
 });
+
+test('the board is fresh, says when Formula 1 is silent, and asks many viewers to slow down', async t => {
+    const app = await startApp();
+    t.after(app.stop);
+    const at = () => new Date(app.world.now).toISOString();
+    app.world.status = { live: true, stale: false, connected: true, session: { Name: 'Race' }, last_update: at() };
+    Object.assign(app.world.routes, { '/timing': { drivers: [{ driver_number: '1', position: '1', gap_to_leader: '+1' }] }, '/race-control': [], '/pits': { drivers: [] }, '/team-radio': { messages: [] }, '/weather': {} });
+    const board = async () => (await app.get('/api/live/board')).json;
+    let now = await board();
+    assert.deepEqual([now.nextMs, now.silentSeconds], [2000, null]);
+
+    app.world.routes['/timing'] = { drivers: [{ driver_number: '1', position: '1', gap_to_leader: '+2' }] };
+    app.world.now += 1100;
+    assert.equal((await board()).timing.drivers[0].gap_to_leader, '+2', 'a change is visible after about a second');
+
+    // One failed request in between: the last board stays, and a second later it is current again.
+    const timing = app.world.routes['/timing'];
+    app.world.down = true; app.world.now += 1100;
+    now = await board();
+    assert.deepEqual([now.stale, now.timing.drivers.length], [true, 1]);
+    app.world.down = false; app.world.now += 1100;
+    assert.equal((await board()).stale, false);
+    assert.ok(timing);
+
+    app.world.now += 40_000;
+    assert.equal((await board()).silentSeconds, 40);
+
+    for (const [viewers, wait] of [[31, 3000], [61, 5000]]) {
+        for (let i = 0; i < viewers; i += 1) app.services.live.watching(`viewer-${i}`);
+        app.world.now += 1100;
+        app.world.status.last_update = at();
+        assert.equal((await board()).nextMs, wait, `${viewers} viewers`);
+    }
+    app.world.now += 31_000;
+    await board(); app.world.now += 1100;
+    assert.equal((await board()).nextMs, 2000, 'people who left do not count');
+
+    app.world.status = { live: false, connected: true, session: {}, last_update: at() };
+    const start = Date.parse(app.world.calendar[0].sessions.fp1);
+    app.world.now = start - 60 * 60_000; assert.equal((await board()).nextMs, 60_000);
+    app.world.now = start - 5 * 60_000; assert.equal((await board()).nextMs, 10_000, 'just before a session');
+});

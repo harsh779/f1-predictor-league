@@ -6,8 +6,11 @@ import { card, emptyState, errorState, load, pageHead, shared, skeleton, teamBar
 import { classification, fetchResult, openResult, sessionName, weekends } from '../results.js';
 import { openLiveDriver, radioItem } from '../telemetry.js';
 
-const LIVE_MS = 5000;
+const LIVE_MS = 5000; // the server usually asks for less
 const IDLE_MS = 60000;
+// A phone that changes network can lose a request without noticing. Waiting for it would freeze the board.
+const GIVE_UP_MS = 6000;
+const RETRY_MS = [1000, 2000, 4000, 8000, 15000];
 const list = value => (Array.isArray(value) ? value : []).filter(Boolean);
 
 /** The server sends only what changed since the version this screen has (src/live-board.js). */
@@ -30,29 +33,40 @@ export default {
     root.append(top, card('Session results', past));
     load(past, signal, results, pastSessions);
 
-    let timer; let mode = null; let feeds = null; let last = null;
+    let timer; let mode = null; let feeds = null; let last = null; let failures = 0; let running = null;
     const tick = async () => {
       clearTimeout(timer);
+      // Only one request at a time: two answers in the wrong order would mix up the board.
+      running?.abort();
       if (signal.aborted || document.hidden) return;
+      const mine = running = new AbortController();
       let wait = IDLE_MS;
       try {
-        const answer = await get(`/api/live/board${last ? `?have=${encodeURIComponent(last.version)}` : ''}`, { signal });
+        const answer = await get(`/api/live/board${last ? `?have=${encodeURIComponent(last.version)}` : ''}`, { signal: AbortSignal.any([signal, mine.signal]), timeoutMs: GIVE_UP_MS });
+        if (mine !== running) return;
+        failures = 0;
         const board = last = complete(last, answer);
         const isLive = board.live && list(board.timing?.drivers).length > 0;
+        wait = board.nextMs || (isLive ? LIVE_MS : IDLE_MS);
         if (isLive) {
-          wait = LIVE_MS;
           if (mode !== 'live') { feeds = liveLayout(); fill(top, feeds.el); }
           feeds.update(board);
-        } else if (mode !== 'idle') fill(top, await idleView(board, results, signal));
+        } else if (mode !== 'idle') {
+          const idle = await idleView(board, results, signal);
+          if (mine !== running) return;
+          fill(top, idle);
+        }
         mode = isLive ? 'live' : 'idle';
       } catch (error) {
-        if (signal.aborted) return;
-        wait = 15000;
+        if (signal.aborted || mine !== running) return;
+        wait = RETRY_MS[Math.min(failures, RETRY_MS.length - 1)];
+        failures += 1;
         if (mode === 'live') feeds.lost();
         else if (mode !== 'idle') { fill(top, pageHead('Live'), errorState(error, tick)); mode = 'error'; }
       }
-      if (!signal.aborted) timer = setTimeout(tick, wait);
+      timer = setTimeout(tick, wait);
     };
+    window.addEventListener('online', () => tick(), { signal });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); }, { signal });
     signal.addEventListener('abort', () => clearTimeout(timer));
     tick();
@@ -83,9 +97,11 @@ const FLAGS = [[/red/i, 'red', 'Red flag'], [/vsc/i, 'yellow', 'Virtual safety c
 
 function liveLayout() {
   const title = h('h1'); const sub = h('p', { class: 'muted' }); const track = h('p', { class: 'track-flag' });
+  const quiet = h('p', { class: 'notice', role: 'status', hidden: true });
   const body = h('tbody'); const control = h('div'); const pits = h('div'); const radio = h('div');
   const el = h('div', {},
     h('div', { class: 'page-head' }, h('div', {}, title, sub), track),
+    quiet,
     h('div', { class: 'live-grid' },
       h('div', { class: 'table-wrap' }, h('table', { class: 'table table-live' },
         h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Pos'), h('th', {}, 'Driver'), h('th', {}, 'Tyre'), h('th', { class: 'num' }, 'Gap'),
@@ -110,7 +126,9 @@ function liveLayout() {
       const session = board.status?.session;
       const laps = board.status?.lap_count;
       title.textContent = `${shortRace(session?.Meeting?.Name) || 'Live'}: ${session?.Name || 'session'}`;
-      sub.textContent = [laps?.CurrentLap && `Lap ${laps.CurrentLap}${laps.TotalLaps ? ` of ${laps.TotalLaps}` : ''}`, `updated ${time(board.fetchedAt || new Date())}`, board.stale && 'feed is delayed'].filter(Boolean).join(' \u00b7 ');
+      sub.textContent = [laps?.CurrentLap && `Lap ${laps.CurrentLap}${laps.TotalLaps ? ` of ${laps.TotalLaps}` : ''}`, `updated ${time(board.fetchedAt || new Date())}`, board.stale && 'our server is catching up'].filter(Boolean).join(' \u00b7 ');
+      quiet.hidden = !board.silentSeconds;
+      quiet.textContent = board.silentSeconds ? `Formula 1 has sent nothing for ${board.silentSeconds} seconds. These times may be old. The app keeps trying to connect.` : '';
       const message = board.status?.track_status?.Message || '';
       const state = FLAGS.find(([re]) => re.test(message));
       track.hidden = !message;

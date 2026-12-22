@@ -22,10 +22,15 @@ session that introduced the practice and back-fills that day's commits.
 
 ### Changed
 - Standings, calendar and live data need a sign-in.
-- Live screens receive only the values that changed, and answers are compressed. One viewer uses about 1.1 MB an hour.
+- Live timing is refreshed every 2 seconds instead of 5, and slower only when more than 30 people watch.
+- Live screens receive only the values that changed, and answers are compressed.
 - A backup after a change waits ten minutes, so that many changes make one backup.
 
 ### Fixed
+- Live timing stood still when the connection to Formula 1 was open but dead. The app now notices within 12 seconds and connects again.
+- A lost request on a phone froze the Live screen for up to 35 seconds. It now gives up after 6 seconds and asks again a second later.
+- Old timings were shown as current. The Live screen now says when Formula 1 is silent or our server is behind.
+- The Live screen could take a minute to notice the start of a session. Around a session it looks every 10 seconds.
 - Someone who joined between the lock and the race would have been penalized for that race.
 - A new player without a scored race stood at the top of the table with zero, and could have been named the winner.
 - Updates of the built-in data service did not reach production, because the host kept an old copy. It now builds with `npm ci`.

@@ -34,6 +34,7 @@ function createAuth({ config, players, invites, limiter, http = axios, log = con
     async function requireSession(req, _res, next) {
         const authId = sessionOf(req);
         if (!authId || !await players.isKnown(authId)) throw new AppError(401, 'AUTH_REQUIRED', 'Please sign in.');
+        req.authId = authId;
         next();
     }
 

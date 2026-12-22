@@ -1,11 +1,11 @@
 'use strict';
 
 /**
- * People watching the race. Each one behaves like the Live screen: the board every five
- * seconds, half of them also with one driver's telemetry open, and a look at another screen now and then.
+ * People watching the race. Each one behaves like the Live screen: the board as often
+ * as the server asks, half of them also with one driver's telemetry open, and a look at another screen now and then.
  *
  *   node test/load/viewers.js http://localhost:3000 30 60     (address, viewers, seconds after everyone is in)
- * More than 30 viewers share the 30 accounts that race-host.js makes.
+ * More viewers than VIEWERS (30) share the accounts that race-host.js makes. Start both with the same VIEWERS.
  */
 const [base = 'http://localhost:3000', count = '30', seconds = '60'] = process.argv.slice(2);
 const zlib = require('zlib');
@@ -62,30 +62,31 @@ async function stream(number, cookie) {
 }
 
 async function viewer(index, cookie) {
-    let numbers = null; let have = ''; let whole = null;
+    let numbers = null; let have = ''; let whole = null; let newest = 0;
     for (let turn = 0; !stopped; turn += 1) {
         const answer = await get('live board', `/api/live/board${have && `?have=${have}`}`, cookie);
         const board = answer && (answer.base ? { ...whole, ...answer } : answer);
         if (board) { whole = board; have = board.version || ''; }
         const rows = answer?.timing?.drivers || []; // only the values that changed, after the first answer
         if (measuring && board) {
-            const newest = Math.max(...rows.map(row => Number(String(row.last_lap_time).slice(1)) || 0));
+            // An answer without newer laps means that the board on the screen got older.
+            newest = Math.max(newest, ...rows.map(row => Number(String(row.last_lap_time).slice(1)) || 0));
             if (board.live && newest) ages.push(Date.now() - newest); else failures['board without live timing'] = (failures['board without live timing'] || 0) + 1;
         }
         if (!numbers && rows.length && index % 2 === 0 && !process.env.NO_TELEMETRY) { numbers = rows.map(row => row.driver_number); stream(numbers[index % numbers.length], cookie); }
         if (turn % 12 === 6) { await get('standings', '/api/season-leaderboard', cookie); await get('next race', '/api/next-race', cookie); }
-        await sleep(5000);
+        await sleep(whole?.nextMs || 5000);
     }
 }
 
 (async () => {
     for (let i = 0; i < Number(count); i += 1) {
         // No expiry: the clock of the app is months ahead.
-        const cookie = `f1_session=${jwt.sign({ auth_id: `dev_viewer${i % 30}` }, 'local-development-only')}`;
+        const cookie = `f1_session=${jwt.sign({ auth_id: `dev_viewer${i % Number(process.env.VIEWERS || 30)}` }, 'local-development-only')}`;
         const response = await fetch(`${base}/api/me`, { headers: { cookie } });
         if (response.status !== 200) { console.log(`viewer ${i} has no account yet (${response.status}), waiting`); i -= 1; await sleep(5000); continue; }
         viewer(i, cookie);
-        await sleep(300);
+        await sleep(100);
     }
     console.log(`${count} viewers in`);
     await sleep(10_000);

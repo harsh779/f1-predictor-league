@@ -1,14 +1,14 @@
 'use strict';
 
 /**
- * The live board as it travels to viewers. Everyone watching asks every five seconds and free hosting
+ * The live board as it travels to viewers. Everyone watching asks every few seconds and free hosting
  * counts every byte, so the board carries only what the Live screen shows, and a viewer who still has
  * a recent version gets only the values that changed since then.
  */
 const crypto = require('crypto');
 const zlib = require('zlib');
 
-const KEPT_VERSIONS = 15; // about a minute of boards
+const KEPT_VERSIONS = 40; // about a minute of boards
 const TIMING = ['driver_number', 'name', 'acronym', 'team_colour', 'position', 'in_pit', 'retired', 'gap_to_leader', 'interval', 'laps_completed',
     'last_lap_time', 'last_lap_personal_best', 'last_lap_overall_best', 'best_lap_time', 'tyre_compound', 'tyre_laps'];
 

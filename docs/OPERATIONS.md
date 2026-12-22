@@ -77,6 +77,19 @@ From outside, GitHub looks at the app every 15 minutes, sometimes later (`.githu
 | `job-...` | A background task keeps failing | Render, Logs, search for `[JOB]` |
 | `checks-stopped` | The app no longer checks itself | Restart it in Render |
 
+## Timings stand still or lag
+
+The Live screen explains it:
+
+| Message | Meaning |
+|---|---|
+| Formula 1 has sent nothing for ... seconds | The feed is silent. The app connects again by itself after 12 seconds |
+| our server is catching up | The built-in data service answered too slowly or restarted |
+| Connection lost. Trying again. | This phone has no working connection |
+| None, but behind the television | Formula 1's feed and the broadcast have different delays. Nothing to repair |
+
+Render's log shows `[F1] Nothing received` each time a dead connection was replaced.
+
 ## Session recordings
 
 The app records what Formula 1 sends in each session and keeps the newest twelve. After the first weekend, download one in Admin and run it

@@ -75,6 +75,7 @@ module.exports = function publicRoutes({ health, requireSession, requirePlayer, 
 
     router.get('/live/board', async (req, res) => {
         const gzip = Boolean(req.acceptsEncodings('gzip'));
+        live.watching(req.authId);
         const body = live.encodeBoard(await live.board(), { have: String(req.query.have || ''), gzip });
         if (gzip) res.set('Content-Encoding', 'gzip');
         res.set({ 'Content-Type': 'application/json; charset=utf-8', Vary: 'Accept-Encoding' }).end(body);

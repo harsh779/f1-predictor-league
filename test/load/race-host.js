@@ -7,7 +7,7 @@
  *   PORT=3000 node test/load/race-host.js
  *
  * F1 sent about 15 messages a second during the 2026 Monaco race (f1-live-api, docs/DECISIONS.md).
- * RACE_RATE=2 doubles that. Fake data only: anyone who can reach the port can sign in.
+ * RACE_RATE=2 doubles that. FREEZE_AT=60 lets the connection to F1 go dead after 60 seconds, without closing it. Fake data only: anyone who can reach the port can sign in.
  */
 const fs = require('fs');
 const os = require('os');
@@ -80,6 +80,7 @@ async function main() {
     setInterval(() => { const [cars, places] = pick(frames); raw(cars); raw(places); }, 1000 / RATE);
     const order = [...numbers];
     let step = 0;
+    if (process.env.FREEZE_AT) setTimeout(() => { console.log('[LOAD] the connection to F1 goes dead'); sim.freeze(); }, Number(process.env.FREEZE_AT) * 1000);
     setInterval(() => {
         step += 1;
         const Lines = {};

@@ -36,7 +36,7 @@ const result = () => ({ meta: { meeting: 'Japanese Grand Prix', session_name: 'R
   results: drivers.map((d, i) => ({ position: i + 1, driver_number: String(d.num), gap_to_leader: i ? `+${(i * 3.217).toFixed(3)}` : null, best_lap_time: `1:3${i % 10}.${100 + i}`, laps_completed: i > 19 ? 31 : 53, retired: i > 19, stints: [{ compound: 'MEDIUM' }, { compound: 'HARD' }] })) });
 
 function createMock() {
-  const s = { scenario: 'open', isAdmin: true, member: true, playing: true, newcomer: false, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [], failPost: null, delayPost: 0, serverAhead: 0, slug: null };
+  const s = { scenario: 'open', isAdmin: true, member: true, playing: true, newcomer: false, boards: 0, hang: 0, silent: null, nextMs: 500, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [], failPost: null, delayPost: 0, serverAhead: 0, slug: null };
   const lockIn = () => (s.scenario === 'open' ? 30 : -2);
   const nextRace = () => {
     const status = { open: 'open', locked: 'locked', live: 'locked', complete: 'season_complete' }[s.scenario];
@@ -64,9 +64,10 @@ function createMock() {
     '/api/standings/drivers': () => ({ source: 'live', standings: drivers.map((d, i) => ({ position: i + 1, name: d.name, team: d.team, points: 200 - i * 9, wins: i < 3 ? 3 - i : 0, podiums: i < 6 ? 6 - i : 0 })) }),
     '/api/standings/constructors': () => ({ source: 'live', standings: teams.map((t, i) => ({ position: i + 1, team: t.name, points: 380 - i * 31, wins: i < 2 ? 2 : 0 })) }),
     '/api/live/board': url => { // like the server: only the changes, for who has a version
+      s.boards += 1;
       if (s.scenario !== 'live') return liveBoard();
-      if (url.searchParams.get('have') !== 'v1') return { ...liveBoard(), version: 'v1' };
-      return { version: 'v1', base: 'v1', fetchedAt: iso(0), timing: { drivers: liveBoard().timing.drivers.map((row, i) => ({ driver_number: row.driver_number, ...(i === 1 && { gap_to_leader: '+9.876' }), ...(i === 9 && { in_pit: null }) })) } };
+      if (url.searchParams.get('have') !== 'v1') return { ...liveBoard(), version: 'v1', nextMs: s.nextMs, silentSeconds: s.silent };
+      return { version: 'v1', base: 'v1', nextMs: s.nextMs, silentSeconds: s.silent, fetchedAt: iso(0), timing: { drivers: liveBoard().timing.drivers.map((row, i) => ({ driver_number: row.driver_number, ...(i === 1 && { gap_to_leader: '+9.876' }), ...(i === 9 && { in_pit: null }) })) } };
     }, '/api/live/weather': weather,
     '/api/live/results': () => [['2027_R04_Sprint.json', 'Sprint', 'Miami Grand Prix', 4, '2027-05-01'], ['2027_R03_Race.json', 'Race', 'Japanese Grand Prix', 3, '2027-03-28'], ['2027_R03_Qualifying.json', 'Qualifying', 'Japanese Grand Prix', 3, '2027-03-27'], ['2027_R02_Race.json', 'Race', 'Chinese Grand Prix', 2, '2027-03-14']].map(([filename, session_name, meeting, round, date]) => ({ filename, session_name, session_type: session_name, meeting, round, date, circuit: races[round - 1][2] })),
     '/api/paddock-news': () => ({ items: [{ title: 'Teams confirm plans for the next round <b>"live"</b>', link: 'https://example.com/1', pubDate: iso(-5) }, { title: 'Bad link', link: 'javascript:alert(1)' }] }),
@@ -97,6 +98,7 @@ function createMock() {
     if (p.startsWith('/api/') || p === '/predict' || p.startsWith('/auth/')) {
       if (s.fail && p.startsWith(s.fail)) return json(res, 500, { error: 'server_error', message: 'The server had a problem. Please try again.', code: 'SERVER' });
       if (!s.signedIn && !['/api/config', '/api/next-race'].includes(p)) return json(res, 401, { error: 'unauthorized', message: 'Please sign in.', code: 'AUTH_REQUIRED' });
+      if (p === '/api/live/board' && s.hang > 0) { s.hang -= 1; return undefined; } // the request is lost
       if (req.method === 'POST' && s.delayPost) await new Promise(resolve => setTimeout(resolve, s.delayPost));
       if (!s.member && /^\/(predict|api\/(season-|players|seasons|predictions|my-pred|draft|push))/.test(p)) return json(res, 403, { message: 'This part is for the league.', code: 'MEMBERS_ONLY' });
       if (req.method === 'POST' && s.failPost === p) return json(res, 500, { message: 'The server had a problem. Please try again.', code: 'SERVER' });
