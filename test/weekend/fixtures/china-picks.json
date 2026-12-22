@@ -1,0 +1,128 @@
+[
+ {
+  "player": "Player A",
+  "score": -42,
+  "picks": {
+   "p1": "George Russell",
+   "p2": "Charles Leclerc",
+   "p3": "Kimi Antonelli",
+   "p10": "Pierre Gasly",
+   "p11": "Lance Stroll",
+   "p21": "Valtteri Bottas",
+   "p22": "Sergio Perez",
+   "c1": "Mercedes",
+   "c2": "Ferrari",
+   "c5": "McLaren",
+   "c6": "Haas",
+   "c11": "Cadillac",
+   "w_race_loser": "Sergio Perez",
+   "w_sprint_gainer": "Lewis Hamilton",
+   "w_sprint_loser": "Liam Lawson"
+  }
+ },
+ {
+  "player": "Player B",
+  "score": -7,
+  "picks": {
+   "p1": "George Russell",
+   "p2": "Lewis Hamilton",
+   "p3": "Charles Leclerc",
+   "p10": "Nico Hulkenberg",
+   "p11": "Pierre Gasly",
+   "p21": "Fernando Alonso",
+   "p22": "Lance Stroll",
+   "c1": "Ferrari",
+   "c2": "Mercedes",
+   "c5": "Haas",
+   "c6": "Racing Bulls",
+   "c11": "Aston Martin",
+   "w_race_loser": "Sergio Perez",
+   "w_sprint_gainer": "Kimi Antonelli",
+   "w_sprint_loser": "Franco Colapinto"
+  }
+ },
+ {
+  "player": "Player C",
+  "score": -10,
+  "picks": {
+   "p1": "George Russell",
+   "p2": "Kimi Antonelli",
+   "p3": "Lewis Hamilton",
+   "p10": "Liam Lawson",
+   "p11": "Carlos Sainz",
+   "p21": "Lance Stroll",
+   "p22": "Sergio Perez",
+   "c1": "Mercedes",
+   "c2": "Ferrari",
+   "c5": "Red Bull Racing",
+   "c6": "Racing Bulls",
+   "c11": "Aston Martin",
+   "w_race_loser": "Isack Hadjar",
+   "w_sprint_gainer": "Lewis Hamilton",
+   "w_sprint_loser": "Esteban Ocon"
+  }
+ },
+ {
+  "player": "Player D",
+  "score": 0,
+  "picks": {
+   "p1": "George Russell",
+   "p2": "Lewis Hamilton",
+   "p3": "Kimi Antonelli",
+   "p10": "Esteban Ocon",
+   "p11": "Pierre Gasly",
+   "p21": "Fernando Alonso",
+   "p22": "Lance Stroll",
+   "c1": "Mercedes",
+   "c2": "Ferrari",
+   "c5": "Racing Bulls",
+   "c6": "Haas",
+   "c11": "Aston Martin",
+   "w_race_loser": "Fernando Alonso",
+   "w_sprint_gainer": "Liam Lawson",
+   "w_sprint_loser": "Lance Stroll"
+  }
+ },
+ {
+  "player": "Player E",
+  "score": -23,
+  "picks": {
+   "p1": "George Russell",
+   "p2": "Kimi Antonelli",
+   "p3": "Max Verstappen",
+   "p10": "Isack Hadjar",
+   "p11": "Oliver Bearman",
+   "p21": "Lance Stroll",
+   "p22": "Fernando Alonso",
+   "c1": "Mercedes",
+   "c2": "Ferrari",
+   "c5": "Racing Bulls",
+   "c6": "Alpine",
+   "c11": "Aston Martin",
+   "w_race_loser": "Lando Norris",
+   "w_sprint_gainer": "Max Verstappen",
+   "w_sprint_loser": "Kimi Antonelli"
+  }
+ },
+ {
+  "player": "Player F",
+  "score": -43,
+  "picks": {
+   "p1": "George Russell",
+   "p2": "Lando Norris",
+   "p3": "Kimi Antonelli",
+   "p10": "Isack Hadjar",
+   "p11": "Liam Lawson",
+   "p21": "Gabriel Bortoleto",
+   "p22": "Valtteri Bottas",
+   "c1": "Mercedes",
+   "c2": "Ferrari",
+   "c5": "Red Bull Racing",
+   "c6": "Haas",
+   "c11": "Cadillac",
+   "w_race_loser": "Carlos Sainz",
+   "w_sprint_gainer": "Carlos Sainz",
+   "w_sprint_loser": "Lewis Hamilton"
+  }
+ }
+]

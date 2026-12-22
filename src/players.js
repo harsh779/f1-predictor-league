@@ -80,6 +80,8 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
                 .map(withDistinctName).map(row => ({ ...row, is_vip: Boolean(row.is_vip), linked: Boolean(row.linked), entered: Boolean(row.entered) }));
         },
 
+        makeAdmin: id => db.run('UPDATE players SET is_admin = 1 WHERE id = ?', [id]),
+
         async setVip(id, vip) {
             await requireById(id);
             await db.run('UPDATE players SET is_vip = ? WHERE id = ?', [vip ? 1 : 0, id]);

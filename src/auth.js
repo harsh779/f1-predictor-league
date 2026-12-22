@@ -84,7 +84,7 @@ function createAuth({ config, players, limiter, http = axios, log = console }) {
             const name = String(req.query.as || 'admin').replace(/[^\w ]/g, '').slice(0, 40) || 'admin';
             const authId = `dev_${name.toLowerCase().replace(/ /g, '_')}`;
             const { player } = await players.signIn({ authId, name: `Dev ${name}`, email: null });
-            if (name === 'admin') config.adminAuthIds.add(authId);
+            if (name === 'admin') await players.makeAdmin(player.id);
             startSession(res, player);
             res.redirect('/');
         });
