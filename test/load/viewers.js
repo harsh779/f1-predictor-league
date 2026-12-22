@@ -5,6 +5,7 @@
  * seconds, half of them also with one driver's telemetry open, and a look at another screen now and then.
  *
  *   node test/load/viewers.js http://localhost:3000 30 60     (address, viewers, seconds after everyone is in)
+ * More than 30 viewers share the 30 accounts that race-host.js makes.
  */
 const [base = 'http://localhost:3000', count = '30', seconds = '60'] = process.argv.slice(2);
 const jwt = require('jsonwebtoken');
@@ -63,7 +64,7 @@ async function viewer(index, cookie) {
 (async () => {
     for (let i = 0; i < Number(count); i += 1) {
         // No expiry: the clock of the app is months ahead.
-        const cookie = `f1_session=${jwt.sign({ auth_id: `dev_viewer${i}` }, 'local-development-only')}`;
+        const cookie = `f1_session=${jwt.sign({ auth_id: `dev_viewer${i % 30}` }, 'local-development-only')}`;
         const response = await fetch(`${base}/api/me`, { headers: { cookie } });
         if (response.status !== 200) { console.log(`viewer ${i} has no account yet (${response.status}), waiting`); i -= 1; await sleep(5000); continue; }
         viewer(i, cookie);
