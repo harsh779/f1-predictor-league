@@ -132,6 +132,7 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.reload(); await page.waitForSelector('.table-league');
     assert.equal(await page.locator('.auth').count(), 0);
     assert.match(await page.innerText('#offline-banner'), /^Offline/);
+    assert.equal(await page.evaluate(() => scrollY), 0, 'the banner does not push the page under itself');
     assert.ok(await page.evaluate(() => document.querySelector('#offline-banner').getBoundingClientRect().top >= document.querySelector('#topbar').getBoundingClientRect().bottom - 1), 'the banner is not hidden by the header');
     await shot(page, 'offline-390', false);
     await go(page, 'rules'); assert.match(await text(page), /Deadline/);
