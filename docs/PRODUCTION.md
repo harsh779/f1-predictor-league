@@ -20,7 +20,7 @@ State on 22 December 2026.
 | `F1_TIMING_API` | `embedded` | The app runs f1-live-api itself |
 | `APP_URL` | the public address | Google sign-in, and keeping the free service awake |
 
-The other settings hold secrets. `.env.example` explains each one. The build command is `npm install`, the start command `node server.js`.
+The other settings hold secrets. `.env.example` explains each one. The build command is `npm ci`, the start command `node server.js`.
 
 ## Free hours
 
