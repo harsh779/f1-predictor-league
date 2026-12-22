@@ -324,21 +324,43 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
   const ANDROID = 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Mobile Safari/537.36';
   const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
 
-  await t.test('an invitation link and a typed code reach the sign-in', async () => {
-    const page = await open('', { signedIn: false }, { query: '?invite=BOXBOX22' });
-    const target = p => p.getByRole('link', { name: 'Sign in with Google' }).getAttribute('href');
-    assert.equal(await target(page), '/auth/google?invite=BOXBOX22');
-    assert.match(await text(page), /You have an invitation/);
-    assert.equal(new URL(page.url()).search, '');
-    await page.reload(); await page.waitForSelector('.auth');
-    assert.equal(await target(page), '/auth/google?invite=BOXBOX22', 'kept while Google is open');
+  await t.test('the first screen has one button to sign in and one to join with a code', async () => {
+    const google = context => context.route('**/auth/google**', route => route.fulfill({ contentType: 'text/html', body: '<h1>Google</h1>' }));
+    const page = await open('', { signedIn: false }, { before: google });
+    assert.equal(await page.getByRole('link', { name: 'Sign in with Google' }).getAttribute('href'), '/auth/google');
+    const join = page.getByRole('button', { name: 'Join the league' });
+    assert.ok(await join.isVisible(), 'without opening anything first');
+    await shot(page, 'front-code-390');
+    await page.getByLabel('Invitation code').fill('wrong');
+    await join.click();
+    await page.getByText('That code does not work.').waitFor();
+    assert.equal(new URL(page.url()).pathname, '/', 'nobody is sent to Google with a wrong code');
+    await shot(page, 'front-code-wrong-390');
+    await page.getByLabel('Invitation code').fill('boxbox22');
+    assert.equal(await page.getByText('That code does not work.').isVisible(), false);
+    await page.keyboard.press('Enter');
+    await page.waitForURL('**/auth/google?invite=boxbox22');
     await page.context().close();
-    const other = await open('', { signedIn: false }, { query: '?error=invite_wrong' });
-    assert.match(await other.innerText('[role=alert]'), /just watch/);
-    await other.getByLabel('Invitation code').fill('abc 123');
-    assert.equal(await target(other), '/auth/google?invite=abc%20123');
-    await shot(other, 'invite-390');
-    await other.context().close();
+  });
+
+  await t.test('an invitation link leads to one clear button', async () => {
+    const page = await open('', { signedIn: false }, { query: '?invite=BOXBOX22' });
+    const target = () => page.getByRole('link', { name: 'Join with Google' }).getAttribute('href');
+    assert.equal(await target(), '/auth/google?invite=BOXBOX22');
+    assert.match(await text(page), /You are invited/);
+    assert.equal(await page.getByLabel('Invitation code').count(), 0);
+    assert.equal(new URL(page.url()).search, '');
+    await shot(page, 'front-invited-390');
+    await page.reload(); await page.waitForSelector('.auth');
+    assert.equal(await target(), '/auth/google?invite=BOXBOX22', 'kept while Google is open');
+    await page.context().route('**/auth/google**', route => route.fulfill({ contentType: 'text/html', body: '<h1>Google</h1>' }));
+    await page.getByRole('link', { name: 'Sign in without joining' }).click(); await page.waitForURL('**/auth/google');
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('invite')), null, 'and forgotten when they do not want to join');
+    await page.context().close();
+    const old = await open('', { signedIn: false }, { query: '?error=invite_wrong' });
+    assert.match(await old.innerText('#code-error'), /does not work any more/);
+    await shot(old, 'front-old-link-1440', false);
+    await old.context().close();
   });
 
   await t.test('a watcher sees the racing, never the league, and joins with the code', async () => {

@@ -15,7 +15,7 @@ const driverNumber = req => {
     return req.params.number;
 };
 
-module.exports = function publicRoutes({ health, requireSession, requirePlayer, requireMember, config, api, calendar, league, live, streamLimiter, heavyLimiter, now = Date.now }) {
+module.exports = function publicRoutes({ health, invites, requireSession, requirePlayer, requireMember, config, api, calendar, league, live, streamLimiter, heavyLimiter, now = Date.now }) {
     const router = Router();
     const relay = (path, options) => async (_req, res) => res.json((await api.read(path, options)).value);
 
@@ -47,6 +47,12 @@ module.exports = function publicRoutes({ health, requireSession, requirePlayer, 
     });
 
     router.get('/health', (_req, res) => { const summary = health.summary(); res.status(summary.ok ? 200 : 503).json(summary); });
+
+    /** Tells somebody at once that a code is wrong, instead of after signing in. Limited per address, so codes cannot be guessed. */
+    router.post('/invite/check', heavyLimiter, async (req, res) => {
+        if (!await invites.matches(req.body?.code)) throw new AppError(403, 'INVITE_WRONG', 'That invitation code does not work.');
+        res.json({ success: true });
+    });
 
     // Everything below costs traffic, so it is for people who signed in. The league itself is for members.
     router.use(requireSession);

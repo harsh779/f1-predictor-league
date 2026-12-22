@@ -119,3 +119,6 @@ progress::-webkit-progress-bar { background: #e2e2ea; } progress::-webkit-progre
 .admin-grid .card div > p + .button-row { margin-top: 12px; }
 .screen-admin td > .button-row.end { flex-wrap: nowrap; }
 .card .rules + .button-row, .card > p + .button-row { margin-top: 16px; }
+.auth-choice { display: grid; gap: 8px; } .auth-choice .fine { text-align: center; } .auth .btn { width: 100%; }
+.auth-join { display: grid; gap: 12px; padding-top: 20px; border-top: 1px solid var(--line); } .auth-join .form-field { margin: 0; } .auth-join input { text-transform: uppercase; letter-spacing: .08em; } .auth-join .fine { text-align: center; }
+.field-error { color: var(--red-dark); font-weight: 600; }

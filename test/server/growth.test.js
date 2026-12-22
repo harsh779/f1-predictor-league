@@ -303,3 +303,13 @@ test('who confirms after the lock is not penalized for that race, stands last, a
     assert.deepEqual([closed.json.success, closed.json.winner], [true, 'Ann']);
     assert.equal((await app.get('/api/seasons')).json[0].winner, 'Ann');
 });
+
+test('a code can be checked before signing in, but not guessed', async t => {
+    const app = await start(t);
+    const check = code => app.post('/api/invite/check', { code }, { anonymous: true });
+    assert.equal((await check(await app.services.invites.current())).status, 200);
+    for (const code of ['WRONG234', '', null, { a: 1 }]) assert.equal((await check(code)).json.code, 'INVITE_WRONG');
+    let last;
+    for (let i = 0; i < 31; i += 1) last = await check(`GUESS${i}`);
+    assert.equal(last.json.code, 'RATE_LIMITED');
+});

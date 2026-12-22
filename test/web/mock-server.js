@@ -97,10 +97,11 @@ function createMock() {
     if (p === '/__test') { Object.assign(s, data.set || {}); return json(res, 200, s); }
     if (p.startsWith('/api/') || p === '/predict' || p.startsWith('/auth/')) {
       if (s.fail && p.startsWith(s.fail)) return json(res, 500, { error: 'server_error', message: 'The server had a problem. Please try again.', code: 'SERVER' });
-      if (!s.signedIn && !['/api/config', '/api/next-race'].includes(p)) return json(res, 401, { error: 'unauthorized', message: 'Please sign in.', code: 'AUTH_REQUIRED' });
+      if (!s.signedIn && !['/api/config', '/api/next-race', '/api/invite/check'].includes(p)) return json(res, 401, { error: 'unauthorized', message: 'Please sign in.', code: 'AUTH_REQUIRED' });
       if (p === '/api/live/board' && s.hang > 0) { s.hang -= 1; return undefined; } // the request is lost
       if (req.method === 'POST' && s.delayPost) await new Promise(resolve => setTimeout(resolve, s.delayPost));
       if (!s.member && /^\/(predict|api\/(season-|players|seasons|predictions|my-pred|draft|push))/.test(p)) return json(res, 403, { message: 'This part is for the league.', code: 'MEMBERS_ONLY' });
+      if (p === '/api/invite/check' && !/^BOXBOX22$/i.test(data.code)) return json(res, 403, { message: 'That invitation code does not work.', code: 'INVITE_WRONG' });
       if (req.method === 'POST' && s.failPost === p) return json(res, 500, { message: 'The server had a problem. Please try again.', code: 'SERVER' });
       if (req.method === 'POST') { s.posts.push({ path: p, data }); return json(res, 200, post[p]?.(data) || { success: true }); }
       if (p.startsWith('/api/live/telemetry/stream/')) {
