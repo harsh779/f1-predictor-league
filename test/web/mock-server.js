@@ -73,7 +73,7 @@ function createMock() {
     '/api/push/key': () => ({ key: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM' }),
     '/api/admin/invite': () => ({ code: 'BOXBOX22', link: 'http://localhost/?invite=BOXBOX22' }),
     '/api/admin/recordings': () => ({ recordings: [{ session: '2027-03-12_Bahrain_Grand_Prix_Practice_1', started: iso(-30), parts: 12, bytes: 812345 }] }),
-    '/api/admin/users': () => board.map(b => ({ id: b.player_id, name: b.name, total_score: b.total_score, is_vip: b.is_vip, linked: b.player_id !== 3 })),
+    '/api/admin/users': () => board.map(b => ({ id: b.player_id, name: b.name, total_score: b.total_score, is_vip: b.is_vip, linked: b.player_id !== 3, admin: b.player_id === 4 })),
     '/api/admin/link-requests': () => [{ id: 1, google_name: 'Chen Li', google_email: 'chen@example.test', player_id: 3, player_name: 'Chen Li', requested_at: iso(-3) }],
     '/api/admin/races': () => races.map((r, i) => ({ round: i + 1, slug: r[0].toLowerCase(), name: `${r[0]} Grand Prix`, status: adminStatus[i] || 'open', detail: i === 1 ? 'No picks were submitted.' : i === 2 ? 'The race classification is incomplete.' : null, picks: i === 1 ? 0 : i < 4 ? 9 : 0 }))
   };
@@ -83,6 +83,7 @@ function createMock() {
     '/api/finalize': data => ({ success: true, message: 'Scored.', results: [{ round: data.round || 3, name: 'Japanese Grand Prix', status: 'completed', message: 'Scored.' }] }),
     '/api/push/test': () => ({ success: true, message: 'Sent. It should appear in a few seconds.' }),
     '/api/admin/invite': () => ({ success: true, message: 'New invitation made. The old one no longer works.', code: 'PITLANE3', link: 'http://localhost/?invite=PITLANE3' }),
+    '/api/admin/remove-player': () => ({ success: true, message: 'Removed.' }),
     '/api/admin/test-discord': () => ({ success: true, message: 'Test message sent. Look for it in the Discord channel.' }),
     '/api/rescore': () => ({ success: true, message: 'Round 1 scored again.', changes: [{ player_id: 1, name: 'Asha Rao', before: -6, after: -4 }] })
   };

@@ -30,9 +30,11 @@ function createAuth({ config, players, invites, limiter, http = axios, log = con
         try { return jwt.verify(readCookies(req)[SESSION] || '', config.jwtSecret, { algorithms: ['HS256'] }).auth_id; } catch { return null; }
     };
 
-    /** Signed in, without asking the database: the Live screen asks for data every five seconds. */
-    function requireSession(req, _res, next) {
-        next(sessionOf(req) ? undefined : new AppError(401, 'AUTH_REQUIRED', 'Please sign in.'));
+    /** Signed in with an account that still exists. Costs nearly nothing, see players.isKnown. */
+    async function requireSession(req, _res, next) {
+        const authId = sessionOf(req);
+        if (!authId || !await players.isKnown(authId)) throw new AppError(401, 'AUTH_REQUIRED', 'Please sign in.');
+        next();
     }
 
     async function requirePlayer(req, _res, next) {

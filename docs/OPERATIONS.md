@@ -35,6 +35,10 @@ address in Admin, then approve or reject. A rejected person gets a separate new 
 A new person needs the invitation from **Admin, Invitation**: a link, or the code in it. Current players never need it.
 Make a new code if the link reached the wrong people. That ends the old link and changes nothing for players.
 
+**Someone leaves, or wants their data deleted.** Admin, Players, Remove. The sign-in, email, devices and everything in the current season are
+deleted. Closed seasons keep the name and scores. With an invitation the person can return as a new player. Older backups still hold the data.
+On 22 December 2026 all 2026 accounts except the administrator were removed, so that 2027 starts with whoever uses the invitation.
+
 ## Notifications
 
 Players turn them on in **More**, for each device. A reminder comes one day and one hour before the lock, only without submitted picks.

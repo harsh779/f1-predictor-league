@@ -117,3 +117,4 @@ progress::-webkit-progress-bar { background: #e2e2ea; } progress::-webkit-progre
 .offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-bottom: var(--gap); padding: 14px 20px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--red); border-radius: var(--radius); }
 .screen-more .card + .card { margin-top: var(--gap); } .screen-more .button-row { margin-top: 12px; } .auth summary { cursor: pointer; }
 .admin-grid .card div > p + .button-row { margin-top: 12px; }
+.screen-admin td > .button-row.end { flex-wrap: nowrap; }

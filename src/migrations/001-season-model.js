@@ -293,4 +293,17 @@ async function verify(db) {
     }
 }
 
-module.exports = { id: '001-season-model', up, verify };
+/**
+ * Take the personal data of one account out of the version 8 table, and accept that change
+ * in the check above. A mark that is already wrong stays wrong.
+ */
+async function forgetLegacyAccount(tx, authId) {
+    const table = await tx.get("SELECT 1 AS yes FROM sqlite_master WHERE type = 'table' AND name = 'f1_drivers'");
+    if (!table || !authId) return;
+    const mark = await tx.get('SELECT value FROM f1_meta WHERE key = ?', [LEGACY_MARK]);
+    const intact = mark && mark.value === await legacyFingerprint(tx);
+    await tx.run('UPDATE f1_drivers SET auth_id = NULL, auth_email = NULL WHERE auth_id = ?', [authId]);
+    if (intact) await tx.run('UPDATE f1_meta SET value = ? WHERE key = ?', [await legacyFingerprint(tx), LEGACY_MARK]);
+}
+
+module.exports = { id: '001-season-model', up, verify, forgetLegacyAccount };

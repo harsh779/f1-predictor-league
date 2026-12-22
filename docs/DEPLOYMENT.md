@@ -60,7 +60,7 @@ unexpected in a conversion, nothing is changed and the app stops with the reason
 ## Go back
 
 The version 8 tables are not modified. Deploying the previous release makes the app work as before.
-Picks and scores saved by version 9 are not visible to version 8.
+Picks and scores saved by version 9 are not visible to version 8. Removed accounts cannot sign in there either.
 
 If version 8 then writes anything, version 9 refuses to start on that database, because those writes were never converted.
 To go forward again, download a full backup from version 8, restore it into a new empty database with

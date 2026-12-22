@@ -83,6 +83,9 @@ async function startApp({ season = 2026, now = Date.UTC(season, 2, 1), calendar 
         if (status) throw Object.assign(new Error(`HTTP ${status}`), { statusCode: status });
         world.pushes.push({ endpoint: target.endpoint, options, ...JSON.parse(body) });
     } });
+    // Lets a request without `as` pass as somebody who is signed in.
+    const { isKnown } = services.players;
+    services.players.isKnown = async authId => authId === 'google_visitor' || isKnown(authId);
     const server = await new Promise(resolve => { const listener = createApp(services).listen(0, '127.0.0.1', () => resolve(listener)); });
     const base = `http://127.0.0.1:${server.address().port}`;
 

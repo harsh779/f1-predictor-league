@@ -13,10 +13,7 @@ const enable = (app, player, name, host) => app.post('/api/push/subscribe', { su
 
 async function join(app, id, invite) {
     app.world.google = { id, name: `Person ${id}`, email: `${id}@example.test` };
-    const begin = await app.get(`/auth/google${invite ? `?invite=${invite}` : ''}`, { anonymous: true });
-    const cookie = begin.headers.getSetCookie().map(value => value.split(';')[0]).filter(value => !value.endsWith('=')).join('; ');
-    const back = await app.get(`/auth/google/callback?code=x&state=${new URL(begin.headers.get('location')).searchParams.get('state')}`, { cookie });
-    return back.headers.get('location');
+    return joinAs(app, invite);
 }
 
 test('a new person needs the invitation, and a player never needs it again', async t => {
@@ -187,3 +184,44 @@ test('administrators can download a recording, and backups leave recordings out'
     const { tables } = await app.services.backup.exportAll();
     assert.ok(tables.players && tables.push_subscriptions && !tables.f1_recordings);
 });
+
+test('a removed player loses the account at once, keeps the name in closed seasons, and can return as somebody new', async t => {
+    const app = await start(t);
+    const [admin, ann, bob] = [await app.addPlayer('Admin', { admin: true }), await app.addPlayer('Ann'), await app.addPlayer('Bob')];
+    await app.db.run('UPDATE players SET email = ? WHERE id = ?', ['ann@example.test', ann.id]);
+    await enable(app, ann, 'ann');
+    await app.db.run("INSERT INTO seasons (season, status, winner_id) VALUES (2025, 'closed', ?)", [ann.id]);
+    for (const season of [2025, 2026]) {
+        await app.db.run('INSERT INTO entrants (season, player_id, joined_at) VALUES (?, ?, ?)', [season, ann.id, 'x']);
+        await app.db.run("INSERT INTO score_entries (season, player_id, kind, round, race_slug, race_name, score, created_at) VALUES (?, ?, 'imported', 1, 'race-1', 'Test', -5, 'x')", [season, ann.id]);
+    }
+    const table = season => app.get(`/api/season-leaderboard?season=${season}`, { as: admin }).then(answer => answer.json.map(row => [row.name, row.total_score]));
+    assert.equal((await app.get('/api/live/board', { as: ann })).status, 200);
+    const remove = (player, as = admin) => app.post('/api/admin/remove-player', { playerId: player.id }, { as });
+    assert.equal((await remove(bob, ann)).status, 403);
+    assert.equal((await remove(admin)).json.code, 'IS_ADMIN');
+
+    assert.equal((await remove(ann)).json.kept, true);
+    assert.equal((await remove(bob)).json.kept, false);
+    for (const path of ['/api/me', '/api/live/board', '/api/season-leaderboard']) assert.equal((await app.get(path, { as: ann })).status, 401, path);
+    assert.deepEqual(await table(2025), [['Ann', -5]]);
+    assert.deepEqual(await table(2026), []);
+    assert.equal((await app.get('/api/seasons', { as: admin })).json.find(row => row.season === 2025).winner, 'Ann');
+    const all = JSON.stringify((await app.services.backup.exportAll()).tables);
+    assert.ok(!all.includes('ann@example.test') && !all.includes(ann.auth_id) && !all.includes('Bob') && !all.includes('fcm.googleapis.com'));
+    assert.deepEqual((await app.get('/api/admin/users', { as: admin })).json.map(row => row.name), ['Admin']);
+
+    // The same person comes back with the invitation. The same name must not lead to the old record.
+    app.world.google = { id: ann.auth_id.replace('google_', ''), name: 'Ann', email: 'ann@example.test' };
+    assert.equal(await joinAs(app, null), '/?error=invite_needed');
+    assert.equal(await joinAs(app, await app.services.invites.current()), '/');
+    const back = await app.db.get('SELECT id FROM players WHERE auth_id = ?', [ann.auth_id]);
+    assert.notEqual(back.id, ann.id);
+});
+
+async function joinAs(app, invite) {
+    const begin = await app.get(`/auth/google${invite ? `?invite=${invite}` : ''}`, { anonymous: true });
+    const cookie = begin.headers.getSetCookie().map(value => value.split(';')[0]).filter(value => !value.endsWith('=')).join('; ');
+    const back = await app.get(`/auth/google/callback?code=x&state=${new URL(begin.headers.get('location')).searchParams.get('state')}`, { cookie });
+    return back.headers.get('location');
+}
