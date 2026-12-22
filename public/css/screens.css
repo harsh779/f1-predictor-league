@@ -35,6 +35,9 @@
 .field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); margin-top: 14px; }
 /* The bar sticks within the whole screen, so it is in view even when the form starts below the fold. */
 .pick-body, .pick-form { display: contents; }
+/* Their children are laid out as part of the screen, so they need the screen's spacing too. */
+.pick-body > *, .pick-form > * { margin-top: var(--gap); }
+.card-champions > .field-pair + * { margin-top: 10px; }
 .submit-bar { position: sticky; bottom: calc(var(--tabbar) + 12px); z-index: 10; display: flex; align-items: center; gap: 24px; margin-top: var(--gap); padding: 12px 16px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 6px 24px #0002; }
 .submit-info { flex: 1; min-width: 0; display: grid; gap: 7px; } .submit-bar .btn { min-width: 150px; }
 progress { appearance: none; width: 100%; height: 6px; border: 0; border-radius: 3px; background: #e2e2ea; overflow: hidden; }

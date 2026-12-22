@@ -165,6 +165,21 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.context().close();
   });
 
+  await t.test('every block on the Predict screen is separated from the one above it', async () => {
+    for (const width of [390, 1440]) {
+      const page = await open('#/predict', {}, { width });
+      await page.locator('.submit-bar').waitFor();
+      await page.locator('.card-champions').waitFor();
+      const gaps = await page.evaluate(() => {
+        const box = selector => document.querySelector(selector).getBoundingClientRect();
+        const blocks = [box('.card-champions'), box('.pick-body > .page-head'), box('.pick-groups')].sort((a, b) => a.top - b.top);
+        return blocks.slice(1).map((block, i) => Math.round(block.top - blocks[i].bottom));
+      });
+      assert.ok(gaps.every(gap => gap >= 12), `at ${width}: gaps ${gaps}`);
+      await page.context().close();
+    }
+  });
+
   await t.test('the submit bar is always in view above the navigation', async () => {
     const page = await open('#/predict', {}, { width: 390, height: 664 });
     for (const y of [0, 400, 1200]) {
