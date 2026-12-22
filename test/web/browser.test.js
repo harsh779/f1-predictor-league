@@ -98,6 +98,16 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.context().close();
   });
 
+  await t.test('the live screen keeps what did not change and shows what did', async () => {
+    const page = await open('#/live', { scenario: 'live' });
+    await page.getByText('TRACK LIMITS: CAR 4 WARNING').waitFor();
+    assert.match(await text(page), /1 stop/);
+    await page.getByText('+9.876').waitFor({ timeout: 8000 });
+    const shown = await text(page);
+    assert.match(shown, /TRACK LIMITS: CAR 4 WARNING/); assert.match(shown, /1 stop/); assert.match(shown, /1:31\.204/); assert.match(shown, /\+2\.800/);
+    await page.context().close();
+  });
+
   await t.test('the archive chart is visible and drawn, and empty sessions are skipped', async () => {
     const page = await open('#/live', {}, { width: 1440 });
     assert.match(await text(page), /Latest result: Japanese GP, Race/);

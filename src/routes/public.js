@@ -69,7 +69,12 @@ module.exports = function publicRoutes({ config, api, calendar, league, live, st
         res.json({ items });
     });
 
-    router.get('/live/board', async (_req, res) => res.json(await live.board()));
+    router.get('/live/board', async (req, res) => {
+        const gzip = Boolean(req.acceptsEncodings('gzip'));
+        const body = live.encodeBoard(await live.board(), { have: String(req.query.have || ''), gzip });
+        if (gzip) res.set('Content-Encoding', 'gzip');
+        res.set({ 'Content-Type': 'application/json; charset=utf-8', Vary: 'Accept-Encoding' }).end(body);
+    });
     router.get('/live/weather', async (_req, res) => {
         const weather = await live.weather().catch(() => null);
         if (!weather) throw new AppError(503, 'WEATHER_UNAVAILABLE', 'Weather is unavailable right now.');

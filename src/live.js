@@ -1,6 +1,8 @@
 'use strict';
 
 const axios = require('axios');
+const { StringDecoder } = require('string_decoder');
+const { leanSections, createBoardEncoder } = require('./live-board');
 const { createSharedCache } = require('./shared-cache');
 const { nextSessionOf } = require('./calendar');
 const { normalizeName } = require('./rules');
@@ -42,6 +44,26 @@ function parseNews(xml) {
     }).filter(item => item.title && item.link);
 }
 
+/** Only what the driver view shows, once per update: speed, gear, revs and pedals. */
+function leanTelemetry(send) {
+    const decoder = new StringDecoder('utf8');
+    let rest = '';
+    return chunk => {
+        const events = (rest + decoder.write(chunk)).split('\n\n');
+        rest = events.pop();
+        for (const event of events) {
+            const line = event.split('\n').find(text => text.startsWith('data:'));
+            if (!line) continue;
+            try {
+                const { telemetry } = JSON.parse(line.slice(5));
+                if (!telemetry) continue;
+                const { speed, gear, rpm, throttle, brake } = telemetry;
+                send(`data: ${JSON.stringify({ speed, gear, rpm, throttle, brake })}\n\n`);
+            } catch { /* skip a broken update */ }
+        }
+    };
+}
+
 /** One upstream telemetry stream per driver, shared by everyone watching that driver. */
 function createStreamHub(api) {
     const channels = new Map();
@@ -62,7 +84,7 @@ function createStreamHub(api) {
             channels.set(driver, channel);
             const isCurrent = () => channels.get(driver) === channel;
             api.openStream(`/telemetry/stream/${driver}`, channel.abort.signal).then(stream => {
-                stream.on('data', chunk => channel.listeners.forEach(listener => listener.write(chunk)));
+                stream.on('data', leanTelemetry(text => channel.listeners.forEach(listener => listener.write(text))));
                 stream.on('end', () => isCurrent() && close(driver));
                 stream.on('error', () => isCurrent() && close(driver));
             }).catch(() => isCurrent() && close(driver));
@@ -101,20 +123,21 @@ function createLive({ api, calendar, careers, http = axios, now = Date.now }) {
         const next = seasonComplete ? null : nextSessionOf(race, now());
         return {
             live, stale: Boolean(status.stale), fetchedAt: new Date(now()).toISOString(), nextSession: next,
-            status: { connected: status.connected, session: status.session || null, track_status: status.track_status || null, clock: status.clock || null, lap_count: status.lap_count || null, archive: status.archive || null },
-            timing: timing || { drivers: [] },
-            raceControl: Array.isArray(raceControl) ? raceControl.filter(Boolean).slice(0, 40) : [],
-            pits: Array.isArray(pits?.drivers) ? pits.drivers : [],
-            teamRadio: { messages: normalizeRadio(radio) },
+            status: { session: status.session || null, track_status: status.track_status || null, lap_count: status.lap_count || null },
+            ...leanSections({ timing, raceControl, pits, radio: normalizeRadio(radio) }),
             weather: normalizeLiveWeather(weather, status.last_update)
         };
     }
 
+    let delayed = {};
     return {
+        encodeBoard: createBoardEncoder(),
         /** Everything the Live screen needs, built once for all viewers. */
         async board() {
             const answer = await cache.get('board', { ttlMs: 4000, staleMs: 2 * MINUTE }, buildBoard);
-            return answer.stale ? { ...answer.value, stale: true } : answer.value;
+            if (!answer.stale) return answer.value;
+            if (delayed.from !== answer.value) delayed = { from: answer.value, board: { ...answer.value, stale: true } };
+            return delayed.board;
         },
         async weather() {
             const status = await api.read('/status', { ttlMs: 30_000 }).then(answer => answer.value, () => null);

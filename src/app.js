@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('path');
+const compression = require('compression');
 const express = require('express');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const { AppError } = require('./errors');
@@ -44,8 +45,9 @@ function createApp(services) {
     app.set('trust proxy', 1);
     app.disable('x-powered-by');
 
-    const limit = (perMinute, byPlayer = false) => rateLimit({
-        windowMs: 60_000, limit: perMinute, standardHeaders: 'draft-7', legacyHeaders: false,
+    const limit = (perMinute, byPlayer = false, skip = () => false) => rateLimit({
+        skip,
+        windowMs: 60_000, limit: perMinute, standardHeaders: false, legacyHeaders: false,
         keyGenerator: req => (byPlayer && req.player ? `player:${req.player.id}` : ipKeyGenerator(req.ip)),
         handler: (_req, _res, next) => next(new AppError(429, 'RATE_LIMITED', 'Too many requests. Please wait a minute.'))
     });
@@ -56,7 +58,11 @@ function createApp(services) {
         writeLimiter: limit(60, true), adminLimiter: limit(60, true), streamLimiter: limit(60)
     };
 
-    app.use((_req, res, next) => {
+    // Free hosting counts every byte. Event streams stay uncompressed, or their messages would wait in a buffer.
+    app.use(compression({ filter: (req, res) => !String(res.getHeader('Content-Type')).startsWith('text/event-stream') && compression.filter(req, res) }));
+    app.use((req, res, next) => {
+        // Page rules mean nothing to this data answer, and every viewer asks for it every five seconds.
+        if (req.path === '/api/live/board') { res.set('X-Content-Type-Options', 'nosniff'); return next(); }
         res.set({
             'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
             'Referrer-Policy': 'same-origin', 'Cross-Origin-Opener-Policy': 'same-origin',
@@ -73,7 +79,9 @@ function createApp(services) {
 
     // A pick counts from the moment it arrived, not from when slower checks finished.
     app.use((req, _res, next) => { req.receivedAt = services.now(); next(); });
-    app.use(['/api', '/predict'], limit(600));
+    // Friends on one mobile network or at one party share an address. The board is ready-made, so it allows 125 of them.
+    app.use('/api/live/board', limit(1500));
+    app.use(['/api', '/predict'], limit(600, false, req => req.originalUrl.startsWith('/api/live/board')));
     app.use(['/api', '/predict', '/auth'], (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
     app.use(express.json({ limit: '1mb' }));
     app.use('/auth', auth.router);

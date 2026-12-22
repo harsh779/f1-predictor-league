@@ -84,3 +84,9 @@ source would have discarded all of that for no benefit.
 ## 2026-12-22: Closing 2026
 
 **Leave round 17 out of the final table.** Its picks were found again in the log, but the old app may have lost those of other players, who would have received a penalty. The order was the same either way.
+
+## 2026-12-22: Room for 100 viewers
+
+**Send only what changed.** Free hosting includes 5 GB of outgoing data a month, and every viewer asks for the board every five seconds. The server remembers about a minute of boards and answers with the difference. Rejected: asking less often, because the screen would lag behind the race.
+
+**Do not host at home.** A home computer has no such limit, but it stops after a restart until somebody signs in, and has no public address. Formula 1 accepts home connections, so one can still help in an emergency.
