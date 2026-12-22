@@ -1,7 +1,8 @@
 'use strict';
 
 const MIGRATIONS = [
-    require('./001-season-model')
+    require('./001-season-model'),
+    require('./002-remove-first-release-accounts')
 ];
 
 /** Apply each migration once, in order, inside its own transaction. */

@@ -10,6 +10,9 @@ session that introduced the practice and back-fills that day's commits.
 
 A rebuild of the server around permanent identities, one score ledger and refused bad data.
 
+### Removed
+- Three unused accounts of the first release, which still had readable passwords in the database.
+
 ### Fixed
 - A new season collided with the previous one, because rounds were stored without a year.
 - Only the latest race was ever scored. Earlier unscored races are now settled too, and later picks no longer replace them.
