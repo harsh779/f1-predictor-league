@@ -1,14 +1,15 @@
 'use strict';
 
 const { AppError } = require('./errors');
-const { buildOutcome, scorePicks, missedRoundScore, newJoinerScore, normalizeName, normalizeTeam, RULES } = require('./rules');
+const { buildOutcome, scorePicks, explainScore, withPlaces, missedRoundScore, newJoinerScore, normalizeName, normalizeTeam, RULES } = require('./rules');
 const { lockOf, raceStart } = require('./calendar');
 const { plainText } = require('./discord');
 
 const RACE_KINDS = "('prediction', 'imported', 'no_submission')";
+const ordinal = place => `${place}${{ one: 'st', two: 'nd', few: 'rd', other: 'th' }[new Intl.PluralRules('en', { type: 'ordinal' }).select(place)]}`;
 const signed = value => (value > 0 ? `+${value}` : String(value));
 
-function createScoring({ db, calendar, results, league, discord, season, now = Date.now, onChange = () => {}, log = console }) {
+function createScoring({ db, calendar, results, league, discord, push, season, now = Date.now, onChange = () => {}, log = console }) {
     const timestamp = () => new Date(now()).toISOString();
     const statusOf = (race, executor = db) => executor.get('SELECT status, detail FROM finalizations WHERE season = ? AND race_slug = ?', [season, race.slug]);
 
@@ -37,6 +38,9 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
         return turn;
     }
 
+    /** For somebody without picks: the lowest score of the round, and the penalty on top. */
+    const missedWhy = missed => ({ lowest: missed - RULES.missedRoundPenalty, penalty: RULES.missedRoundPenalty });
+
     /** Compute and store every score of one race in a single transaction. */
     async function writeScores(race, outcome) {
         return db.transaction(async tx => {
@@ -51,22 +55,22 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
 
             const scored = new Map(picks.map(row => {
                 const parsed = JSON.parse(row.picks);
-                return [row.player_id, { picks: parsed, breakdown: scorePicks(parsed, outcome) }];
+                return [row.player_id, { picks: parsed, breakdown: scorePicks(parsed, outcome), why: explainScore(parsed, outcome) }];
             }));
             const missed = missedRoundScore([...scored.values()].map(item => item.breakdown.total));
             const established = entrants.filter(entrant => entrant.races > 0).map(entrant => entrant.total);
             const lastChance = Math.min(lockOf(race)?.lockTime.getTime() ?? Infinity, raceStart(race));
             const statements = [];
             const add = (playerId, kind, score, extra = {}) => statements.push({
-                sql: 'INSERT INTO score_entries (season, player_id, kind, round, race_slug, race_name, score, picks, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                args: [season, playerId, kind, race.round, race.slug, race.name, score, extra.picks ? JSON.stringify(extra.picks) : null, extra.note || null, timestamp()]
+                sql: 'INSERT INTO score_entries (season, player_id, kind, round, race_slug, race_name, score, picks, note, exact, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                args: [season, playerId, kind, race.round, race.slug, race.name, score, extra.picks ? JSON.stringify(extra.picks) : null, extra.note || null, extra.why?.exact || 0, extra.why ? JSON.stringify(extra.why) : null, timestamp()]
             });
             for (const entrant of entrants) {
                 const entry = scored.get(entrant.player_id);
                 // Nobody is penalized for a race they could no longer pick when they joined.
                 if (!entry && Date.parse(entrant.joined_at) >= lastChance) continue;
-                if (entry) add(entrant.player_id, 'prediction', entry.breakdown.total, { picks: entry.picks });
-                else add(entrant.player_id, 'no_submission', missed);
+                if (entry) add(entrant.player_id, 'prediction', entry.breakdown.total, { picks: entry.picks, why: entry.why });
+                else add(entrant.player_id, 'no_submission', missed, { why: missedWhy(missed) });
                 // Catch-up penalty: only for someone joining a league that has already scored a race.
                 if (established.length && !entrant.races && !entrant.joined) {
                     add(entrant.player_id, 'new_joiner', newJoinerScore(established), { note: 'Joined mid-season' });
@@ -98,6 +102,7 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
         }
         onChange('race-scored');
         await announce(race).catch(error => log.warn(`[SCORING] ${race.name} was scored but not announced: ${error.message}`));
+        await tellPlayers(race).catch(error => log.warn(`[SCORING] Players were not notified about ${race.name}: ${error.message}`));
         return { status: 'completed', message: `${race.name} is scored.` };
     });
 
@@ -137,12 +142,17 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
                 .map(row => [row.id, row.kind === 'prediction' ? scorePicks(JSON.parse(row.picks), outcome).total : row.score]));
             const missed = missedRoundScore([...next.values()]);
             const changed = rows.map(row => ({ ...row, after: next.get(row.id) ?? missed })).filter(row => row.after !== row.score);
-            await tx.batch(changed.map(row => ({ sql: 'UPDATE score_entries SET score = ? WHERE id = ?', args: [row.after, row.id] })));
+            // The explanation follows the corrected result, also when the total stays the same.
+            await tx.batch(rows.filter(row => row.kind !== 'imported').map(row => {
+                const why = row.kind === 'prediction' ? explainScore(JSON.parse(row.picks), outcome) : missedWhy(missed);
+                return { sql: 'UPDATE score_entries SET score = ?, exact = ?, detail = ? WHERE id = ?', args: [next.get(row.id) ?? missed, why.exact || 0, JSON.stringify(why), row.id] };
+            }));
             return changed.map(row => ({ player_id: row.player_id, name: row.name, before: row.score, after: row.after }));
         });
         if (changes.length) {
             onChange('race-rescored');
             await announce(race, 'Corrected scores');
+            await tellPlayers(race, new Set(changes.map(change => change.player_id))).catch(error => log.warn(`[SCORING] ${error.message}`));
         }
         return changes;
     });
@@ -165,6 +175,29 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
             '```'
         ];
         return discord.send(lines.join('\n'));
+    }
+
+    /** Everybody hears their own result. `corrected` limits it to players whose score changed. */
+    async function tellPlayers(race, corrected = null) {
+        const [devices, scores, table] = await Promise.all([
+            push.devicesScoredIn(season, race.slug),
+            db.all(`SELECT player_id, kind, score FROM score_entries WHERE season = ? AND race_slug = ? AND kind IN ${RACE_KINDS}`, [season, race.slug]),
+            league.standings()
+        ]);
+        const score = new Map(scores.map(row => [row.player_id, row]));
+        const standing = new Map(withPlaces(table).map(row => [row.player_id, row]));
+        const waiting = devices.filter(device => !corrected || corrected.has(device.player_id));
+        await Promise.all(Array.from({ length: 10 }, async () => {
+            for (let device = waiting.shift(); device; device = waiting.shift()) {
+                const { kind, score: points } = score.get(device.player_id);
+                const { place, total_score: total } = standing.get(device.player_id);
+                await push.sendTo([device], {
+                    title: `${race.name}: ${corrected ? 'corrected to' : 'you scored'} ${signed(points)}`,
+                    body: `${kind === 'no_submission' ? 'You did not submit picks. ' : ''}You are ${ordinal(place)} of ${table.length} with ${signed(total)}. Tap to see why.`,
+                    url: `/#/standings/round/${race.slug}`, tag: `result-${race.slug}`
+                });
+            }
+        }));
     }
 
     /** Pay the champion bonuses once and close the season. */
@@ -194,13 +227,16 @@ function createScoring({ db, calendar, results, league, discord, season, now = D
             ]));
             await tx.run(`UPDATE seasons SET winner_id = (SELECT e.player_id FROM entrants e JOIN players p ON p.id = e.player_id
                 LEFT JOIN score_entries s ON s.player_id = e.player_id AND s.season = e.season WHERE e.season = ?
-                GROUP BY e.player_id ORDER BY COALESCE(SUM(s.kind IN ${RACE_KINDS}), 0) > 0 DESC, COALESCE(SUM(s.score), 0) DESC, p.name COLLATE NOCASE LIMIT 1) WHERE season = ?`, [season, season]);
+                GROUP BY e.player_id ORDER BY COALESCE(SUM(s.kind IN ${RACE_KINDS}), 0) > 0 DESC, COALESCE(SUM(s.score), 0) DESC, COALESCE(SUM(s.exact), 0) DESC, p.name COLLATE NOCASE LIMIT 1) WHERE season = ?`, [season, season]);
         });
-        const table = await league.standings();
+        const table = withPlaces(await league.standings());
+        const winners = table.filter(row => row.place === 1).map(row => row.name);
+        const winner = new Intl.ListFormat('en').format(winners);
         onChange('season-closed');
-        await discord.send([`**${season} season complete**`, `Champions: ${driver} and ${team}`, '```',
-            ...table.map((row, index) => `${String(index + 1).padStart(2)}  ${plainText(row.name).slice(0, 24).padEnd(24)} ${String(row.total_score).padStart(6)}`), '```'].join('\n'));
-        return { winner: table[0]?.name || null };
+        await discord.send([`**${season} season complete**`, `Champions: ${driver} and ${team}`,
+            `${winners.length > 1 ? 'League winners, shared' : 'League winner'}: ${plainText(winner)}`, '```',
+            ...table.map(row => `${String(row.place).padStart(2)}  ${plainText(row.name).slice(0, 24).padEnd(24)} ${String(row.total_score).padStart(6)}`), '```'].join('\n'));
+        return { winner: winner || null };
     }
 
     return {

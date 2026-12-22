@@ -1,7 +1,7 @@
 'use strict';
 
 const { AppError } = require('./errors');
-const { cleanPicks, validatePicks, normalizeName, normalizeTeam, RULES } = require('./rules');
+const { withPlaces, cleanPicks, validatePicks, normalizeName, normalizeTeam, RULES } = require('./rules');
 const { raceStart } = require('./calendar');
 const { withDistinctName } = require('./players');
 
@@ -152,14 +152,17 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             onChange('season-picks');
         },
 
-        /** Scores are usually negative, so somebody without a scored race comes last, not first with zero. */
+        /**
+         * Scores are usually negative, so somebody without a scored race comes last, not first with zero.
+         * With equal points the most exact calls win.
+         */
         standings: (forSeason = season) => db.all(`
             SELECT p.id AS player_id, p.name, p.is_vip, COALESCE(SUM(s.score), 0) AS total_score,
-                   COALESCE(SUM(s.kind IN ('prediction', 'imported', 'no_submission')), 0) AS races, sp.driver AS season_driver, sp.constructor AS season_constructor
+                   COALESCE(SUM(s.kind IN ('prediction', 'imported', 'no_submission')), 0) AS races, COALESCE(SUM(s.exact), 0) AS exact, sp.driver AS season_driver, sp.constructor AS season_constructor
             FROM entrants e JOIN players p ON p.id = e.player_id
             LEFT JOIN score_entries s ON s.player_id = p.id AND s.season = e.season
             LEFT JOIN season_picks sp ON sp.player_id = p.id AND sp.season = e.season
-            WHERE e.season = ? GROUP BY p.id ORDER BY races > 0 DESC, total_score DESC, p.name COLLATE NOCASE`, [forSeason])
+            WHERE e.season = ? GROUP BY p.id ORDER BY races > 0 DESC, total_score DESC, exact DESC, p.name COLLATE NOCASE`, [forSeason])
             .then(rows => rows.map(withDistinctName).map(row => ({ ...row, is_vip: Boolean(row.is_vip) }))),
 
         /** Standings as players may see them: champion picks stay secret until they lock. */
@@ -169,15 +172,25 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             return open ? rows.map(row => ({ ...row, season_driver: null, season_constructor: null })) : rows;
         },
 
-        scoresOf: (playerId, forSeason = season) => db.all(`SELECT kind, round, race_name, score, note FROM score_entries
-            WHERE season = ? AND player_id = ? ORDER BY COALESCE(round, 999), id`, [forSeason, Number(playerId) || 0]),
+        scoresOf: (playerId, forSeason = season) => db.all(`SELECT kind, round, race_slug, race_name, score, note, exact, detail IS NOT NULL AS explained FROM score_entries
+            WHERE season = ? AND player_id = ? ORDER BY COALESCE(round, 999), id`, [forSeason, Number(playerId) || 0]).then(rows => rows.map(row => ({ ...row, explained: Boolean(row.explained) }))),
+
+        /** One scored race of one player, pick by pick. */
+        async explain(playerId, slug, forSeason = season) {
+            const row = await db.get(`SELECT s.kind, s.round, s.race_name, s.score, s.exact, s.detail, p.name FROM score_entries s JOIN players p ON p.id = s.player_id
+                WHERE s.season = ? AND s.player_id = ? AND s.race_slug = ? AND s.kind IN ('prediction', 'imported', 'no_submission')`, [forSeason, Number(playerId) || 0, String(slug)]);
+            if (!row) throw new AppError(404, 'NOT_FOUND', 'That race has no score for this player.');
+            return { ...row, detail: row.detail ? JSON.parse(row.detail) : null };
+        },
 
         async seasons() {
             const rows = await db.all(`SELECT s.season, s.status, s.driver_champion, s.constructor_champion, p.name AS winner
                                        FROM seasons s LEFT JOIN players p ON p.id = s.winner_id ORDER BY s.season DESC`);
             return Promise.all(rows.map(async row => {
                 const table = await this.standings(row.season);
-                return { ...row, players: table.length };
+                // Equal points and equal exact calls: the season is shared.
+                const winners = row.status === 'closed' && table[0]?.races ? withPlaces(table).filter(item => item.place === 1).map(item => item.name) : [];
+                return { ...row, winners: winners.length > 1 ? winners : [row.winner].filter(Boolean), players: table.length };
             }));
         },
 

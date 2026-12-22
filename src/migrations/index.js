@@ -5,7 +5,8 @@ const MIGRATIONS = [
     require('./002-remove-first-release-accounts'),
     require('./003-push-subscriptions'),
     require('./004-former-players'),
-    require('./005-members')
+    require('./005-members'),
+    require('./006-score-details')
 ];
 
 /** Apply each migration once, in order, inside its own transaction. */

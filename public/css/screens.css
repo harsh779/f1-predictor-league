@@ -122,3 +122,6 @@ progress::-webkit-progress-bar { background: #e2e2ea; } progress::-webkit-progre
 .auth-choice { display: grid; gap: 8px; } .auth-choice .fine { text-align: center; } .auth .btn { width: 100%; }
 .auth-join { display: grid; gap: 12px; padding-top: 20px; border-top: 1px solid var(--line); } .auth-join .form-field { margin: 0; } .auth-join input { text-transform: uppercase; letter-spacing: .08em; } .auth-join .fine { text-align: center; }
 .field-error { color: var(--red-dark); font-weight: 600; }
+.round-btn { display: contents; color: inherit; text-align: inherit; } .rounds li:has(.round-btn) { cursor: pointer; } .rounds li:has(.round-btn:focus-visible) { outline: 3px solid #1b5fd1; outline-offset: 2px; } .rounds .why { color: var(--red-dark); font-weight: 600; text-decoration: underline; }
+.table-score { margin-bottom: 14px; } .table-score caption { text-align: left; font-weight: 700; padding: 6px 0; } .table-score td { vertical-align: top; } .table-score td > small { display: block; } .table-score td:last-child { width: 56px; } .table-score .is-hit { background: var(--green-soft); }
+.score-total { display: flex; justify-content: space-between; align-items: baseline; padding-top: 12px; border-top: 2px solid var(--line-strong); font-weight: 700; } .score-total b { font-size: 1.4rem; }

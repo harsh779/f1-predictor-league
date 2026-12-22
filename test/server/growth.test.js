@@ -313,3 +313,78 @@ test('a code can be checked before signing in, but not guessed', async t => {
     for (let i = 0; i < 31; i += 1) last = await check(`GUESS${i}`);
     assert.equal(last.json.code, 'RATE_LIMITED');
 });
+
+/** Ann, Bob and Cid play round 1. Returns their explained scores. */
+async function scoredRound(t, picks) {
+    const app = await start(t);
+    const admin = await app.addPlayer('Admin', { admin: true });
+    const players = {};
+    for (const name of ['Ann', 'Bob', 'Cid']) { players[name] = await app.addPlayer(name); await enable(app, players[name], name.toLowerCase()); await app.services.league.play(players[name].id); }
+    app.beforeLock(1);
+    for (const [name, own] of Object.entries(picks)) assert.equal((await app.post('/predict', { ...PICKS, ...own }, { as: players[name] })).status, 200);
+    app.finish(1);
+    assert.equal((await app.post('/api/finalize', { round: 1 }, { as: admin })).json.success, true);
+    const why = async name => (await app.get(`/api/players/${players[name].id}/scores/race-1`, { as: admin })).json;
+    return { app, admin, players, why };
+}
+
+test('every score is explained, and the explanation adds up', async t => {
+    const { app, admin, players, why } = await scoredRound(t, { Ann: {}, Bob: { p1: PICKS.p22, p22: PICKS.p1 } });
+    for (const name of ['Ann', 'Bob']) {
+        const { score, detail, exact } = await why(name);
+        assert.equal(detail.lines.length, 13);
+        assert.equal(detail.lines.reduce((sum, line) => sum + line.points, 0), score, name);
+        assert.equal(exact, detail.lines.filter(line => line.points > 0).length);
+        assert.ok(detail.lines.every(line => line.pick && line.result));
+    }
+    const missed = await why('Cid');
+    assert.equal(missed.detail.lowest + missed.detail.penalty, missed.score);
+    const list = (await app.get(`/api/players/${players.Ann.id}/scores`, { as: admin })).json;
+    assert.deepEqual([list[0].race_slug, list[0].explained], ['race-1', true]);
+    const stranger = await app.addPlayer('Stranger', { member: false });
+    assert.equal((await app.get(`/api/players/${players.Ann.id}/scores/race-1`, { as: stranger })).json.code, 'MEMBERS_ONLY');
+    assert.equal((await app.get(`/api/players/${players.Ann.id}/scores/other`, { as: admin })).status, 404);
+});
+
+test('everybody hears their own result once, and again only if it is corrected', async t => {
+    const { app, admin, players, why } = await scoredRound(t, { Ann: {}, Bob: { p1: PICKS.p22, p22: PICKS.p1 } });
+    const messages = () => Object.fromEntries(app.world.pushes.splice(0).map(push => [push.endpoint.split('/').at(-1), push]));
+    const first = messages();
+    assert.deepEqual(Object.keys(first).sort(), ['ann', 'bob', 'cid']);
+    const table = (await app.get('/api/season-leaderboard', { as: admin })).json;
+    assert.ok(first.ann.title.endsWith(`you scored ${(await why('Ann')).score}`));
+    assert.match(first[table[0].name.toLowerCase()].body, /^You are 1st of 3 with/);
+    assert.match(first.cid.body, /^You did not submit picks\. You are 3rd of 3/);
+    assert.equal(first.ann.url, '/#/standings/round/race-1');
+
+    await app.post('/api/rescore', { round: 1 }, { as: admin });
+    assert.deepEqual(messages(), {}, 'nothing changed');
+    const { GRID } = require('./helpers');
+    const order = GRID.map(driver => driver.name);
+    app.finish(1, { order: [...order.slice(1), order[0]] });
+    await app.post('/api/rescore', { round: 1 }, { as: admin });
+    const corrected = messages();
+    assert.ok(Object.keys(corrected).length > 0);
+    assert.ok(Object.values(corrected).every(push => /corrected to/.test(push.title)));
+    for (const name of ['Ann', 'Bob']) { const { score, detail } = await why(name); assert.equal(detail.lines.reduce((sum, line) => sum + line.points, 0), score); }
+    assert.ok(players);
+});
+
+test('with equal points the most exact calls win, and only a full tie is shared', async t => {
+    for (const [exact, expected] of [[[3, 5, 1], ['Bob']], [[5, 5, 1], ['Ann', 'Bob']]]) {
+        const app = await start(t);
+        const admin = await app.addPlayer('Admin', { admin: true });
+        for (const [index, name] of ['Ann', 'Bob', 'Cid'].entries()) {
+            const { id } = await app.addPlayer(name);
+            await app.services.league.play(id);
+            await app.db.run("INSERT INTO score_entries (season, player_id, kind, round, race_slug, race_name, score, exact, created_at) VALUES (2026, ?, 'prediction', 1, 'race-1', 'Test', ?, ?, 'x')", [id, index === 2 ? -30 : -20, exact[index]]);
+        }
+        await app.db.run("INSERT INTO finalizations (season, race_slug, round, status, updated_at) VALUES (2026, 'race-1', 1, 'completed', 'x')");
+        for (let round = 2; round <= 5; round += 1) { app.finish(round); await app.post('/api/admin/dismiss-race', { round }, { as: admin }); }
+        const table = (await app.get('/api/season-leaderboard', { as: admin })).json;
+        assert.equal(table[0].name, expected[0]);
+        const closed = (await app.post('/api/admin/season-close', { season: 2026, driverChampion: 'Lando Norris', constructorChampion: 'McLaren' }, { as: admin })).json;
+        assert.equal(closed.winner, expected.join(' and '));
+        assert.deepEqual((await app.get('/api/seasons', { as: admin })).json[0].winners, expected);
+    }
+});

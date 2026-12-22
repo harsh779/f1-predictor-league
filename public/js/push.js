@@ -57,8 +57,8 @@ async function turnOn(after) {
 }
 
 const HELP = {
-  on: 'You get a reminder on this device one day and one hour before picks lock, unless you have submitted.',
-  off: 'Get a reminder one day and one hour before picks lock, only while you have not submitted.',
+  on: 'You get a reminder on this device one day and one hour before picks lock, unless you have submitted, and your score after each race.',
+  off: 'Get a reminder one day and one hour before picks lock, only while you have not submitted, and your score after each race.',
   install: 'On iPhone and iPad, notifications work only in the installed app. Add it to your home screen, open it from there and come back to this page.',
   unsupported: 'This browser cannot show notifications. On Android use Chrome, Samsung Internet or Firefox.'
 };
@@ -89,7 +89,7 @@ export async function pushOffer() {
   if (!['off', 'install'].includes(now)) return null;
   const close = () => { localStorage.setItem(DISMISSED, '1'); offer.remove(); };
   const offer = h('section', { class: 'offer', 'aria-label': 'Notifications' },
-    h('p', {}, h('strong', {}, 'Never miss a lock. '), now === 'install' ? 'Install the app to get reminders on this iPhone or iPad.' : 'Get a reminder before picks lock.'),
+    h('p', {}, h('strong', {}, 'Never miss a lock. '), now === 'install' ? 'Install the app to get reminders on this iPhone or iPad.' : 'Get a reminder before picks lock, and your score after each race.'),
     h('div', { class: 'button-row' }, now === 'install' ? button('How to install', install) : button('Turn on', () => turnOn(async () => offer.remove())), button('Not now', close, 'quiet')));
   return offer;
 }

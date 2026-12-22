@@ -36,10 +36,10 @@ function createServices({ config, db, backupDb = null, now = Date.now, http, sen
     const results = createResults({ api, db, season, seasonData, now });
     const discord = createDiscord({ webhook: config.discordWebhook, http, log });
     const players = createPlayers({ db, config });
-    const league = createLeague({ db, calendar, players, season, seasonData, now, onChange });
-    const scoring = createScoring({ db, calendar, results, league, discord, season, now, onChange, log });
-    const live = createLive({ api, calendar, careers, http, now });
     const push = createPush({ db, config, players, send: sendPush, log, now });
+    const league = createLeague({ db, calendar, players, season, seasonData, now, onChange });
+    const scoring = createScoring({ db, calendar, results, league, discord, push, season, now, onChange, log });
+    const live = createLive({ api, calendar, careers, http, now });
     const health = createHealth({ db, api, calendar, push, now, log });
     const invites = createInvites({ db });
     return { config, season, db, api, calendar, results, discord, players, invites, push, health, league, scoring, backup, live, now, log, http };

@@ -394,6 +394,27 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.context().close();
   });
 
+  await t.test('a score is explained pick by pick, also from a notification', async () => {
+    const page = await open('#/standings');
+    await page.getByRole('button', { name: /Round scores for Asha/ }).click();
+    await shot(page, 'rounds-390', false);
+    await page.getByRole('button', { name: /Why .* in round 1/ }).click();
+    const dialog = page.locator('dialog');
+    await dialog.getByText('3 exact calls out of 13').waitFor();
+    const shown = await dialog.innerText();
+    for (const part of [/Australian GP: Asha Rao/, /George Russell/, /P22 did not finish/, /Team 5-6/, /Total/]) assert.match(shown, part);
+    assert.ok(await page.evaluate(() => { const d = document.querySelector('.dialog-body'); return d.scrollWidth <= d.clientWidth + 1; }), 'fits a phone');
+    await shot(page, 'why-390', false);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /Why .* in round 2/ }).click();
+    await page.getByText('Lowest score of the round').waitFor();
+    await page.context().close();
+    const tapped = await open('#/standings/round/australian');
+    await tapped.locator('dialog').getByText('3 exact calls').waitFor();
+    assert.deepEqual(tapped.problems, []);
+    await tapped.context().close();
+  });
+
   await t.test('a new player without a race stands last, not first with zero', async () => {
     const page = await open('#/standings', { newcomer: true });
     const row = page.locator('.table-league tbody tr:not(.detail-row)').last();
