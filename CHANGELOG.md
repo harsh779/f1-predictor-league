@@ -6,6 +6,11 @@ session that introduced the practice and back-fills that day's commits.
 
 ---
 
+## Unreleased
+
+### Added
+- Admin can send a test message to Discord.
+
 ## 9.0.0 - 2026-12-22
 
 A rebuild of the server around permanent identities, one score ledger and refused bad data.

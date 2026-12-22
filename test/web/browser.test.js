@@ -360,6 +360,12 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.locator('.table-races tr', { hasText: 'Australian' }).getByRole('button', { name: 'Score again' }).click();
     await page.locator('dialog').getByRole('button', { name: 'Score again' }).click();
     await page.getByText('Round 1 changes').waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Send test message' }).click();
+    await page.locator('dialog').getByRole('button', { name: 'Send message' }).click();
+    await page.getByText('Test message sent').waitFor();
+    assert.equal(mock.state.posts.at(-1).path, '/api/admin/test-discord');
+    await shot(page, 'admin-discord-1440');
     assert.deepEqual(page.problems, []);
     await page.context().close();
   });

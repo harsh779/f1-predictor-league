@@ -126,6 +126,25 @@ test('score adjustments need a reason and are visible to players', async t => {
     assert.equal(await app.total(ann), 5);
 });
 
+test('an administrator can test the Discord channel, and hears when it does not work', async t => {
+    const app = await startApp({ discord: true });
+    t.after(app.stop);
+    const admin = await app.addPlayer('Admin', { admin: true });
+    const ann = await app.addPlayer('Ann');
+    const send = (as, target = app) => target.post('/api/admin/test-discord', {}, { as });
+    assert.equal((await send(ann)).status, 403);
+    assert.equal(app.world.messages.length, 0);
+    assert.equal((await send(admin)).status, 200);
+    assert.match(app.world.messages[0], /Test message/);
+    app.world.discordDown = true;
+    const refused = await send(admin);
+    assert.deepEqual([refused.status, refused.json.code], [502, 'DISCORD_FAILED']);
+
+    const without = await startApp();
+    t.after(without.stop);
+    assert.equal((await send(await without.addPlayer('Admin', { admin: true }), without)).status, 409);
+});
+
 test('reminders go out once per window and never after the season', async t => {
     const { createReminders } = require('../../src/jobs');
     const app = await startApp({ discord: true });

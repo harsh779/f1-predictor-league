@@ -34,7 +34,7 @@ export default {
     root.append(pageHead('Administration', 'Changes here affect every player.'),
       card('Rounds', h('p', { class: 'muted' }, 'Rounds score automatically once results are final. Step in only when one needs you.'),
         h('div', { class: 'button-row' }, action('Score every waiting round', b => run(b, () => post('/api/finalize'), { after: () => { reloadRaces(); reload(); }, done: settled, ask: { title: 'Score every waiting round?', message: 'Scores are calculated for every player and posted to Discord.', confirm: 'Score rounds' } }), 'primary')), races),
-      h('div', { class: 'admin-grid' }, card('Account requests', requests), importPicks(() => { reloadRaces(); reload(); }), backups(), seasonClose()),
+      h('div', { class: 'admin-grid' }, card('Account requests', requests), importPicks(() => { reloadRaces(); reload(); }), backups(), discordTest(), seasonClose()),
       card('Players', players));
     reloadRaces(); reload(); reloadRequests();
   }
@@ -129,6 +129,9 @@ const backups = () => card('Backups', h('p', { class: 'muted' }, 'A full copy of
   action('Download database', b => run(b, () => download('/api/admin/export', 'league-backup.json'), { done: 'Backup downloaded.' })),
   action('Save independent copy', b => run(b, () => post('/api/admin/run-backup'), { done: 'Independent copy saved.' })),
   action('Download independent copy', b => run(b, () => download('/api/admin/download-independent-backup', 'league-independent-backup.json'), { done: 'Backup downloaded.' }))));
+
+const discordTest = () => card('Discord', h('p', { class: 'muted' }, 'Reminders and scores are posted to the league\u2019s Discord channel. Send a test after changing the webhook.'), h('div', { class: 'button-row' },
+  action('Send test message', b => run(b, () => post('/api/admin/test-discord'), { ask: { title: 'Send a test message?', message: 'Everyone in the Discord channel will see it.', confirm: 'Send message' } }))));
 
 function seasonClose() {
   const { teams, season, rules } = state.config;

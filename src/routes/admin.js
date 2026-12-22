@@ -39,6 +39,14 @@ module.exports = function adminRoutes({ config, calendar, league, players, scori
         done(res, `Scores for ${race.name} were sent to Discord.`);
     });
 
+    router.post('/admin/test-discord', async (_req, res) => {
+        if (!discord.configured) throw new AppError(409, 'DISCORD_NOT_CONFIGURED', 'Discord is not configured.');
+        if (!await discord.send(`**Test message**\nThe F1 ${config.season} league app can post in this channel.`)) {
+            throw new AppError(502, 'DISCORD_FAILED', 'Discord did not accept the message. Check DISCORD_WEBHOOK in the hosting settings.');
+        }
+        done(res, 'Test message sent. Look for it in the Discord channel.');
+    });
+
     router.get('/admin/races', async (_req, res) => res.json(await scoring.overview()));
     router.post('/admin/dismiss-race', async (req, res) => {
         const race = await raceFrom(req.body);

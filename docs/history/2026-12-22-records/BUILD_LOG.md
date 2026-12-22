@@ -39,6 +39,7 @@
 - 2026 closed on the live app with the owner's confirmation: round 17 dismissed, champions Kimi Antonelli and Mercedes, winner Harsh. Final totals -505, -528, -615, -641, -650, -820, -831. The app posted the table to Discord, and no delivery error was logged.
 - `F1_SEASON=2027` on Render, live since about 18:07 IST, no missed answers. Bahrain is open, 24 rounds.
 - PR 11: the three accounts of release 1.0 were removed by migration 002. New independent backup saved. Copies remain in older backups and in Downloads.
-- Open: one integration setting, the driver list and two lap counts before March.
+- Open: the Discord webhook address, the driver list and two lap counts before March.
 - Webshare account kept at the owner's decision. Unused by the league.
 - Documentation in both repositories brought up to date (app PR 12, API PR 4): production setup, release record, decisions, 2027 checklist.
+- The owner replaced the Discord webhook and deleted the old one. The address in the public history answers 404.

@@ -48,9 +48,11 @@ On 22 December 2026 the archive index at `livetiming.formula1.com/static/2026/In
 
 The API allows 100 requests per minute per address. All app traffic reaches it from the app server, so every player shares one allowance. During a live session each viewer triggers four uncached API requests every five seconds, which is 48 per minute per viewer by calculation from the code. Two viewers use 96, and the shared status calls add up to 12, so two viewers reach 108 by calculation. In the test, 130 requests produced 99 successes and 31 refusals. An app that had just started with an empty database then could not load its calendar, and its Home page stayed blank. An app that is already running keeps its last calendar in memory, so its viewers would lose the live panels instead (code reading). The app server needs to fetch once and share the answer with every viewer.
 
-### 8. One integration setting needs replacing (Observed)
+### 8. A Discord webhook address is in the public git history (Observed)
 
-One setting of an integration must be replaced by the owner. The details are left out of this public copy until that is done.
+Commits `7626fb6` (27 February 2026) and `713ec9f` (6 March 2026) contain a full webhook address. The current code does not. Anyone with that address can post to the channel if the webhook is still active. It was not called, so its status is unknown. Delete the webhook in Discord and create a new one. Removing it from the latest code did not remove it from history.
+
+**Resolved on 22 December 2026:** the owner replaced the webhook and deleted the old one. The published address now answers 404.
 
 ## High-severity issues
 
@@ -176,7 +178,7 @@ An unmerged branch, `local/player-profiles-multileague` (24 August 2026), alread
 
 ## Recommended order of work
 
-1. Protect what exists: export the production database and saved results, replace one integration setting, and settle the 2026 champion bonuses.
+1. Protect what exists: export the production database and saved results, replace the Discord webhook, and settle the 2026 champion bonuses.
 2. Create a test environment with its own app, API, database, Google login and Discord channel. Production changes only after tests pass there.
 3. Repair root causes A and B, which produce most of the critical issues, with a failing test written first for each issue.
 4. Repair root causes C and E, then F.

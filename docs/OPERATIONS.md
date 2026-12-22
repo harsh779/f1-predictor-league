@@ -4,7 +4,7 @@
 
 Nothing needs to be done. Picks lock one minute before Qualifying, or before Sprint Qualifying on a Sprint weekend.
 Every six minutes the app looks for finished races without a score. It scores each one as soon as a complete and final
-result exists, then posts to Discord if that is set up.
+result exists, then posts to Discord if that is set up. Send test message in Admin shows whether Discord accepts the app's messages.
 
 ## When something needs you
 

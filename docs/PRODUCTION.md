@@ -31,7 +31,7 @@ workspace can use up the rest, and then Render stops all of them, the league inc
 
 - [ ] Compare `src/data/seasons/2027.json` with the newest FIA entry list.
 - [ ] Confirm the lap counts of Portugal (66) and Türkiye (58) in f1-live-api. They come from one unofficial source.
-- [ ] Post a message to the league's Discord channel from Admin, or check that the final 2026 table arrived there.
+- [ ] Press Send test message in Admin, and look for it in the league's Discord channel.
 - [ ] Watch Practice 1 in Bahrain on 12 March 2027. It is the first real live session for version 9.
 
 ## If Formula 1 refuses this host one day

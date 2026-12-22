@@ -14,7 +14,7 @@ One fault outside the code blocks real use. The production data service has had 
 
 ## What was examined and how
 
-The audit of 22 December 2026 (`AUDIT_REPORT.md`) listed 38 issues. Three later reviews of the repaired code found 14, 12 and 7 more. The code faults among these were repaired at their cause and given regression tests. Two of the original 38 cannot be closed by code: one integration setting (issue 8) and Formula 1's refusal to serve its static archive (issue 6). The new code no longer depends on the archive for scoring, and it reports the refusal instead of hiding it.
+The audit of 22 December 2026 (`AUDIT_REPORT.md`) listed 38 issues. Three later reviews of the repaired code found 14, 12 and 7 more. The code faults among these were repaired at their cause and given regression tests. Two of the original 38 cannot be closed by code: the published Discord webhook address (issue 8) and Formula 1's refusal to serve its static archive (issue 6). The new code no longer depends on the archive for scoring, and it reports the refusal instead of hiding it.
 
 All tests ran on the owner's laptop. Real production data was used only as a downloaded backup. The table lists the final results.
 
@@ -65,7 +65,7 @@ Google sign-in and the hosted Turso database were tested on 22 December 2026 in 
 These steps are recommended in this order:
 
 1. Run the data service inside the app's free Render service, with the setting `F1_TIMING_API=embedded`. Formula 1 accepted a connection from Render without a proxy in a test on 22 December 2026. A simulated race on Render's free instance on 22 December 2026 passed with 30 viewers for five minutes and 120 viewers for 40 seconds, without one failed request (`BUILD_LOG.md`).
-2. Replace the integration setting of issue 8.
+2. Delete the old Discord webhook and create a new one. Its address is in the public git history, so anyone can post to that channel with it. Done on 22 December 2026.
 3. Approve the pull requests after a test with the real accounts.
 4. Approve the move of the live app to the new version.
 5. Decide the Round 17 result, choose the two world champions in Admin, and close the 2026 season.
