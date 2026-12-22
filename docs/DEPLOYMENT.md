@@ -28,6 +28,8 @@ or in a folder next to this one. Both can share a database, because their tables
 
 `package.json` installs one exact version of f1-live-api. After a change there, install the new commit here:
 `npm install --save-exact "f1-live-api@https://github.com/harsh779/f1-live-api/archive/<commit>.tar.gz"`.
+The host must build with `npm ci`. With `npm install` Render reuses a saved folder and silently keeps the old f1-live-api, because its
+version number did not change (22 December 2026). After a release, Admin, Session recordings must load.
 
 - Formula 1 refuses some hosting companies. On 22 December 2026 it accepted Render without a proxy and refused Northflank.
 - Render gives a workspace 750 free hours a month, and an always-on service uses up to 744. Other free services in the same

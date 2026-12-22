@@ -23,6 +23,7 @@ session that introduced the practice and back-fills that day's commits.
 - A backup after a change waits ten minutes, so that many changes make one backup.
 
 ### Fixed
+- Updates of the built-in data service did not reach production, because the host kept an old copy. It now builds with `npm ci`.
 - A Discord reminder for a race would not have been repeated in the next season.
 - The pit stops panel always said "No stops yet".
 - About 50 people on one internet address, such as a mobile network, were refused live data. The limit is now 125.
