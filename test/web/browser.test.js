@@ -375,6 +375,7 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     assert.doesNotMatch(await page.innerText('.segments'), /League/);
     await go(page, 'more');
     assert.doesNotMatch(await text(page), /Everyone.s picks|Seasons|Notifications/);
+    assert.doesNotMatch(await text(page), /\bfalse\b|undefined/);
     await shot(page, 'watcher-more-390');
     for (const id of ['predict', 'picks', 'history']) { await page.evaluate(hash => { location.hash = hash; }, `#/${id}`); await page.waitForSelector('.screen-join'); }
     await shot(page, 'join-390');
@@ -481,12 +482,32 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     const page = await open('#/home', {}, { userAgent: IPHONE, before: safari });
     assert.match(await page.innerText('.offer'), /Install the app/);
     await page.getByRole('button', { name: 'How to install' }).click();
-    await page.getByText(/Add to Home Screen/).waitFor();
+    await page.locator('dialog').getByText('Add to Home Screen, then Add').waitFor();
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Not now' }).click();
     await page.reload(); await ready(page); await page.waitForTimeout(300);
     assert.equal(await page.locator('.offer').count(), 0);
     await go(page, 'more');
     assert.match(await text(page), /only in the installed app/);
+    await page.context().close();
+  });
+
+  await t.test('installing is one tap where the browser can, and a picture guide where it cannot', async () => {
+    const steps = async page => { await page.getByRole('button', { name: /Install the app/ }).click(); return page.locator('.guide li').allInnerTexts(); };
+    const version = number => IPHONE.replace('Version/26.0', `Version/${number}`);
+    for (const [userAgent, count, first] of [[version('27.3'), 4, /lines beside the address/], [version('26.0'), 4, /dots beside the address/], [version('18.5'), 2, /Share, at the bottom/], [IPHONE.replace('Version/26.0', 'CriOS/144.0'), 3, /Share, beside/], [ANDROID, 2, /dots at the top right/]]) {
+      const page = await open('#/more', {}, { userAgent });
+      const shown = await steps(page);
+      assert.equal(shown.length, count, userAgent); assert.match(shown[0], first); assert.match(shown.at(-1), /Home screen/i);
+      if (count === 4) await shot(page, `install-${first.source.slice(0, 5)}-390`, false);
+      assert.deepEqual(page.problems, []);
+      await page.context().close();
+    }
+    const page = await open('#/more', {}, { userAgent: ANDROID });
+    await page.evaluate(() => { const event = new Event('beforeinstallprompt', { cancelable: true }); event.prompt = () => { window.prompted = (window.prompted || 0) + 1; }; event.userChoice = Promise.resolve({ outcome: 'dismissed' }); window.dispatchEvent(event); });
+    await page.getByRole('button', { name: /Install the app/ }).click();
+    assert.equal(await page.evaluate(() => window.prompted), 1, 'the browser asks itself');
+    assert.equal(await page.locator('.guide').count(), 0);
     await page.context().close();
   });
 
@@ -641,6 +662,7 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
       for (const [id, scenario] of cases) {
         const page = await open(`#/${id}`, { scenario, predictions: scenario === 'locked' ? pickAll : null }, { width });
         assert.deepEqual(page.problems, [], `${id} ${scenario}`);
+        assert.doesNotMatch(await text(page), /\b(false|undefined|null|NaN)\b/, `${id} ${scenario}`);
         const layout = await page.evaluate(() => ({
           overflow: document.documentElement.scrollWidth > innerWidth,
           clipped: [...document.querySelectorAll('.topnav a, .tabbar a span, .btn')].filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map(e => e.textContent),

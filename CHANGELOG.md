@@ -26,12 +26,14 @@ session that introduced the practice and back-fills that day's commits.
 - Admin can remove a player. Past seasons keep the name, everything personal is deleted.
 
 ### Changed
+- Install the app shows the exact buttons of the phone's browser, step by step. Where the browser allows it, as on Android, it installs with one tap.
 - Standings, calendar and live data need a sign-in.
 - Live timing is refreshed every 2 seconds instead of 5, and slower only when more than 30 people watch.
 - Live screens receive only the values that changed, and answers are compressed.
 - A backup after a change waits ten minutes, so that many changes make one backup.
 
 ### Fixed
+- The word "false" stood under the menu for people who only watch.
 - A tie for the season was decided by the alphabet.
 - Live timing stood still when the connection to Formula 1 was open but dead. The app now notices within 12 seconds and connects again.
 - A lost request on a phone froze the Live screen for up to 35 seconds. It now gives up after 6 seconds and asks again a second later.

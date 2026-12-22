@@ -25,7 +25,7 @@ export default {
       state.me.isAdmin && row('admin', 'Administration', 'Scoring, results, players and backups', { href: '#/admin' }),
       !isInstalled() && row('install', 'Install the app', 'Add it to your home screen', { on: { click: install } }),
       row('signout', 'Sign out', 'Remove this account from this device', { on: { click: signOut } })),
-      state.me.member && pushCard(),
+      state.me.member ? pushCard() : '',
       h('p', { class: 'fine' }, `Version ${state.config.version}. An unofficial fan project, not associated with Formula 1. `, h('a', { href: '/privacy.html' }, 'Privacy')));
   }
 };
