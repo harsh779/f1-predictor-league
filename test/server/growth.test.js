@@ -406,8 +406,13 @@ test('a code lets in as many people as it was made for, and tells the administra
     await new Promise(resolve => setTimeout(resolve, 50));
     assert.deepEqual(app.world.pushes.map(push => push.title), ['Person 801 joined the league', 'Person 802 joined the league', 'Person 803 joined the league']);
     assert.match(app.world.pushes[0].body, /^1 of 2 used on code \w+\. /); assert.match(app.world.pushes[1].body, /closed now/);
+});
 
-    // Removing somebody frees the place, but not for the same account.
+test('a removed person frees the place but cannot use the same code again, and a deleted code is over', async t => {
+    const app = await start(t);
+    const admin = await app.addPlayer('Admin', { admin: true });
+    const two = await codeFor(app, 2);
+    for (const id of ['801', '802']) assert.equal(await join(app, id, two), '/');
     const removed = await app.db.get("SELECT id FROM players WHERE auth_id = 'google_802'");
     await app.post('/api/admin/remove-player', { playerId: removed.id }, { as: admin });
     assert.equal(await join(app, '802', two), '/?error=invite_wrong');
