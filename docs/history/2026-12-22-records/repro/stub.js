@@ -1,0 +1,1 @@
+const ax=require('module').createRequire(process.cwd()+'/server.js')('axios');const g=ax.get,p=ax.post;ax.post=async(u,...r)=>u.includes('googleapis')?{data:{access_token:'x'}}:p(u,...r);ax.get=async(u,...r)=>u.includes('googleapis')?{data:JSON.parse(process.env.GUSER)}:g(u,...r);
