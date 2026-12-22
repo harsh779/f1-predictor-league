@@ -1,0 +1,266 @@
+[
+ {
+  "slug": "bahrain",
+  "name": "Bahrain Grand Prix",
+  "sessions": {
+   "fp1": "2027-03-12T11:30:00.000Z",
+   "sprint_qualifying": "2027-03-12T15:30:00.000Z",
+   "sprint": "2027-03-13T12:00:00.000Z",
+   "qualifying": "2027-03-13T16:00:00.000Z",
+   "race": "2027-03-14T15:00:00.000Z"
+  }
+ },
+ {
+  "slug": "saudi-arabia",
+  "name": "Saudi Arabian Grand Prix",
+  "sessions": {
+   "fp1": "2027-03-19T13:30:00.000Z",
+   "fp2": "2027-03-19T17:00:00.000Z",
+   "fp3": "2027-03-20T13:30:00.000Z",
+   "qualifying": "2027-03-20T17:00:00.000Z",
+   "race": "2027-03-21T18:00:00.000Z"
+  }
+ },
+ {
+  "slug": "australia",
+  "name": "Australian Grand Prix",
+  "sessions": {
+   "fp1": "2027-04-02T01:30:00.000Z",
+   "sprint_qualifying": "2027-04-02T05:30:00.000Z",
+   "sprint": "2027-04-03T01:00:00.000Z",
+   "qualifying": "2027-04-03T05:00:00.000Z",
+   "race": "2027-04-04T05:00:00.000Z"
+  }
+ },
+ {
+  "slug": "japan",
+  "name": "Japanese Grand Prix",
+  "sessions": {
+   "fp1": "2027-04-09T02:30:00.000Z",
+   "sprint_qualifying": "2027-04-09T06:30:00.000Z",
+   "sprint": "2027-04-10T02:00:00.000Z",
+   "qualifying": "2027-04-10T06:00:00.000Z",
+   "race": "2027-04-11T06:00:00.000Z"
+  }
+ },
+ {
+  "slug": "china",
+  "name": "Chinese Grand Prix",
+  "sessions": {
+   "fp1": "2027-04-16T05:30:00.000Z",
+   "fp2": "2027-04-16T09:00:00.000Z",
+   "fp3": "2027-04-17T04:30:00.000Z",
+   "qualifying": "2027-04-17T08:00:00.000Z",
+   "race": "2027-04-18T07:00:00.000Z"
+  }
+ },
+ {
+  "slug": "miami",
+  "name": "Miami Grand Prix",
+  "sessions": {
+   "fp1": "2027-04-30T17:30:00.000Z",
+   "fp2": "2027-04-30T21:00:00.000Z",
+   "fp3": "2027-05-01T16:30:00.000Z",
+   "qualifying": "2027-05-01T20:00:00.000Z",
+   "race": "2027-05-02T20:00:00.000Z"
+  }
+ },
+ {
+  "slug": "canada",
+  "name": "Canadian Grand Prix",
+  "sessions": {
+   "fp1": "2027-05-21T16:30:00.000Z",
+   "sprint_qualifying": "2027-05-21T20:30:00.000Z",
+   "sprint": "2027-05-22T16:00:00.000Z",
+   "qualifying": "2027-05-22T20:00:00.000Z",
+   "race": "2027-05-23T19:00:00.000Z"
+  }
+ },
+ {
+  "slug": "monaco",
+  "name": "Monaco Grand Prix",
+  "sessions": {
+   "fp1": "2027-06-04T10:30:00.000Z",
+   "sprint_qualifying": "2027-06-04T14:30:00.000Z",
+   "sprint": "2027-06-05T10:00:00.000Z",
+   "qualifying": "2027-06-05T14:00:00.000Z",
+   "race": "2027-06-06T13:00:00.000Z"
+  }
+ },
+ {
+  "slug": "portugal",
+  "name": "Portuguese Grand Prix",
+  "sessions": {
+   "fp1": "2027-06-18T12:30:00.000Z",
+   "fp2": "2027-06-18T16:00:00.000Z",
+   "fp3": "2027-06-19T11:30:00.000Z",
+   "qualifying": "2027-06-19T15:00:00.000Z",
+   "race": "2027-06-20T14:00:00.000Z"
+  }
+ },
+ {
+  "slug": "great-britain",
+  "name": "British Grand Prix",
+  "sessions": {
+   "fp1": "2027-07-02T11:30:00.000Z",
+   "sprint_qualifying": "2027-07-02T15:30:00.000Z",
+   "sprint": "2027-07-03T11:00:00.000Z",
+   "qualifying": "2027-07-03T15:00:00.000Z",
+   "race": "2027-07-04T14:00:00.000Z"
+  }
+ },
+ {
+  "slug": "austria",
+  "name": "Austrian Grand Prix",
+  "sessions": {
+   "fp1": "2027-07-09T11:30:00.000Z",
+   "fp2": "2027-07-09T15:00:00.000Z",
+   "fp3": "2027-07-10T10:30:00.000Z",
+   "qualifying": "2027-07-10T14:00:00.000Z",
+   "race": "2027-07-11T13:00:00.000Z"
+  }
+ },
+ {
+  "slug": "belgium",
+  "name": "Belgian Grand Prix",
+  "sessions": {
+   "fp1": "2027-07-23T11:30:00.000Z",
+   "fp2": "2027-07-23T15:00:00.000Z",
+   "fp3": "2027-07-24T10:30:00.000Z",
+   "qualifying": "2027-07-24T14:00:00.000Z",
+   "race": "2027-07-25T13:00:00.000Z"
+  }
+ },
+ {
+  "slug": "hungary",
+  "name": "Hungarian Grand Prix",
+  "sessions": {
+   "fp1": "2027-07-30T11:30:00.000Z",
+   "fp2": "2027-07-30T15:00:00.000Z",
+   "fp3": "2027-07-31T10:30:00.000Z",
+   "qualifying": "2027-07-31T14:00:00.000Z",
+   "race": "2027-08-01T13:00:00.000Z"
+  }
+ },
+ {
+  "slug": "italy",
+  "name": "Italian Grand Prix",
+  "sessions": {
+   "fp1": "2027-09-03T10:30:00.000Z",
+   "sprint_qualifying": "2027-09-03T14:30:00.000Z",
+   "sprint": "2027-09-04T10:00:00.000Z",
+   "qualifying": "2027-09-04T14:00:00.000Z",
+   "race": "2027-09-05T13:00:00.000Z"
+  }
+ },
+ {
+  "slug": "spain",
+  "name": "Spanish Grand Prix",
+  "sessions": {
+   "fp1": "2027-09-10T11:30:00.000Z",
+   "fp2": "2027-09-10T15:00:00.000Z",
+   "fp3": "2027-09-11T10:30:00.000Z",
+   "qualifying": "2027-09-11T14:00:00.000Z",
+   "race": "2027-09-12T13:00:00.000Z"
+  }
+ },
+ {
+  "slug": "azerbaijan",
+  "name": "Azerbaijan Grand Prix",
+  "sessions": {
+   "fp1": "2027-09-24T08:30:00.000Z",
+   "fp2": "2027-09-24T12:00:00.000Z",
+   "fp3": "2027-09-25T08:30:00.000Z",
+   "qualifying": "2027-09-25T12:00:00.000Z",
+   "race": "2027-09-26T11:00:00.000Z"
+  }
+ },
+ {
+  "slug": "turkey",
+  "name": "Turkish Grand Prix",
+  "sessions": {
+   "fp1": "2027-10-01T10:30:00.000Z",
+   "fp2": "2027-10-01T14:00:00.000Z",
+   "fp3": "2027-10-02T09:30:00.000Z",
+   "qualifying": "2027-10-02T13:00:00.000Z",
+   "race": "2027-10-03T12:00:00.000Z"
+  }
+ },
+ {
+  "slug": "singapore",
+  "name": "Singapore Grand Prix",
+  "sessions": {
+   "fp1": "2027-10-08T09:30:00.000Z",
+   "fp2": "2027-10-08T13:00:00.000Z",
+   "fp3": "2027-10-09T09:30:00.000Z",
+   "qualifying": "2027-10-09T13:00:00.000Z",
+   "race": "2027-10-10T12:00:00.000Z"
+  }
+ },
+ {
+  "slug": "united-states",
+  "name": "United States Grand Prix",
+  "sessions": {
+   "fp1": "2027-10-22T17:30:00.000Z",
+   "fp2": "2027-10-22T21:00:00.000Z",
+   "fp3": "2027-10-23T17:30:00.000Z",
+   "qualifying": "2027-10-23T21:00:00.000Z",
+   "race": "2027-10-24T20:00:00.000Z"
+  }
+ },
+ {
+  "slug": "mexico",
+  "name": "Mexican Grand Prix",
+  "sessions": {
+   "fp1": "2027-10-29T17:30:00.000Z",
+   "fp2": "2027-10-29T21:00:00.000Z",
+   "fp3": "2027-10-30T17:30:00.000Z",
+   "qualifying": "2027-10-30T21:00:00.000Z",
+   "race": "2027-10-31T20:00:00.000Z"
+  }
+ },
+ {
+  "slug": "brazil",
+  "name": "São Paulo Grand Prix",
+  "sessions": {
+   "fp1": "2027-11-05T14:30:00.000Z",
+   "sprint_qualifying": "2027-11-05T18:30:00.000Z",
+   "sprint": "2027-11-06T14:00:00.000Z",
+   "qualifying": "2027-11-06T18:00:00.000Z",
+   "race": "2027-11-07T17:00:00.000Z"
+  }
+ },
+ {
+  "slug": "las-vegas",
+  "name": "Las Vegas Grand Prix",
+  "sessions": {
+   "fp1": "2027-11-19T00:30:00.000Z",
+   "fp2": "2027-11-19T04:00:00.000Z",
+   "fp3": "2027-11-20T00:30:00.000Z",
+   "qualifying": "2027-11-20T04:00:00.000Z",
+   "race": "2027-11-21T04:00:00.000Z"
+  }
+ },
+ {
+  "slug": "qatar",
+  "name": "Qatar Grand Prix",
+  "sessions": {
+   "fp1": "2027-12-03T13:30:00.000Z",
+   "sprint_qualifying": "2027-12-03T17:30:00.000Z",
+   "sprint": "2027-12-04T14:00:00.000Z",
+   "qualifying": "2027-12-04T18:00:00.000Z",
+   "race": "2027-12-05T16:00:00.000Z"
+  }
+ },
+ {
+  "slug": "united-arab-emirates",
+  "name": "Abu Dhabi Grand Prix",
+  "sessions": {
+   "fp1": "2027-12-10T09:30:00.000Z",
+   "sprint_qualifying": "2027-12-10T13:30:00.000Z",
+   "sprint": "2027-12-11T10:00:00.000Z",
+   "qualifying": "2027-12-11T14:00:00.000Z",
+   "race": "2027-12-12T13:00:00.000Z"
+  }
+ }
+]

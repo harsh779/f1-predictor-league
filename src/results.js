@@ -10,22 +10,27 @@ function findSession(sessions, name) {
     return sessions.find(session => normalizeName(session.meta?.session_name) === name) || null;
 }
 
-/** Combine a race session with the qualifying session that set its grid. */
-function classification(session, qualifying) {
+/**
+ * Combine a race session with the qualifying session that set its grid.
+ * A car number belongs to one driver for the season, while F1 has used more than
+ * one spelling of the same name ("Andrea Kimi Antonelli"). So the number decides
+ * who it is, and the name in the data is only used for substitutes.
+ */
+function classification(session, qualifying, driverByNumber = new Map()) {
     if (!session) return null;
-    const grid = new Map((qualifying?.results || []).map(row =>
-        [normalizeName(qualifying.drivers?.[row.driver_number]?.name), Number(row.position)]));
+    const grid = new Map((qualifying?.results || []).map(row => [String(row.driver_number), Number(row.position)]));
     return (session.results || []).map(row => {
         const driver = session.drivers?.[row.driver_number] || {};
         return {
-            driver: driver.name || '', team: driver.team || '', position: Number(row.position),
-            grid: Number.isInteger(row.grid) ? row.grid : grid.get(normalizeName(driver.name)) ?? null,
+            driver: driverByNumber.get(String(row.driver_number)) || driver.name || '', team: driver.team || '', position: Number(row.position),
+            grid: Number.isInteger(row.grid) ? row.grid : grid.get(String(row.driver_number)) ?? null,
             out: Boolean(row.retired || row.stopped)
         };
     });
 }
 
 function createResults({ api, db, season, seasonData, now = Date.now }) {
+    const driverByNumber = new Map(seasonData.teams.flatMap(team => team.drivers.map(driver => [String(driver.num), driver.name])));
     const field = {
         fieldSize: seasonData.teams.reduce((count, team) => count + team.drivers.length, 0),
         teamCount: seasonData.teams.length
@@ -62,8 +67,8 @@ function createResults({ api, db, season, seasonData, now = Date.now }) {
             if (status && !FINAL.has(status)) throw new AppError(409, 'RESULT_NOT_FINAL', `${race.name}: the ${name} result is not final yet (${status}).`);
         }
         return {
-            race: classification(findSession(sessions, 'race'), findSession(sessions, 'qualifying')),
-            sprint: classification(findSession(sessions, 'sprint'), findSession(sessions, 'sprint qualifying'))
+            race: classification(findSession(sessions, 'race'), findSession(sessions, 'qualifying'), driverByNumber),
+            sprint: classification(findSession(sessions, 'sprint'), findSession(sessions, 'sprint qualifying'), driverByNumber)
         };
     }
 

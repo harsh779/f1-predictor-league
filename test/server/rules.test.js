@@ -63,3 +63,17 @@ test('an incomplete or inconsistent classification is refused', () => {
     assert.match(rules.validateClassification(rows().map(row => ({ ...row, grid: null })), 'Race', size), /grid is incomplete/);
     assert.match(rules.validateClassification(rows().map(row => ({ ...row, position: 1 })), 'Race', size), /duplicate position/);
 });
+
+test('the car number identifies a driver, whatever spelling F1 uses', () => {
+    const { classification } = require('../../src/results');
+    const session = name => ({ drivers: { 12: { name, team: 'Mercedes' }, 34: { name: 'Reserve Driver', team: 'Alpine' } }, results: [{ driver_number: '12', position: 1 }, { driver_number: '34', position: 2 }] });
+    const rowsNow = classification(session('Andrea Kimi Antonelli'), session('Kimi Antonelli'), new Map([['12', 'Kimi Antonelli']]));
+    assert.deepEqual(rowsNow.map(row => [row.driver, row.grid]), [['Kimi Antonelli', 1], ['Reserve Driver', 2]]);
+});
+
+test('every season file is usable', () => {
+    const { loadSeasonFile } = require('../../src/config');
+    for (const season of [2026, 2027]) assert.equal(loadSeasonFile(season).teams.length, 11);
+    const names2027 = loadSeasonFile(2027).teams.flatMap(team => team.drivers.map(driver => `${driver.num} ${driver.name}`));
+    assert.ok(names2027.includes('4 Lando Norris') && names2027.includes('50 Rafael Camara'));
+});

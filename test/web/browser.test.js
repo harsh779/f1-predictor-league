@@ -100,11 +100,22 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
 
   await t.test('the archive chart is visible and drawn, and empty sessions are skipped', async () => {
     const page = await open('#/live', {}, { width: 1440 });
-    assert.match(await text(page), /Latest result: Japanese, Race/);
+    assert.match(await text(page), /Latest result: Japanese GP, Race/);
     await page.getByRole('button', { name: /telemetry chart/ }).first().click();
     await page.waitForSelector('canvas.chart'); await page.waitForTimeout(200);
     assert.equal(await page.evaluate(() => { const c = document.querySelector('canvas'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v); }), true);
     await shot(page, 'telemetry-chart-1440', false);
+    await page.context().close();
+  });
+
+  await t.test('the submit bar is always in view above the navigation', async () => {
+    const page = await open('#/predict', {}, { width: 390, height: 664 });
+    for (const y of [0, 400, 1200]) {
+      await page.evaluate(top => scrollTo(0, top), y);
+      await page.waitForTimeout(100);
+      const { bar, nav } = await page.evaluate(() => ({ bar: document.querySelector('.submit-bar').getBoundingClientRect().bottom, nav: document.querySelector('.tabbar').getBoundingClientRect().top }));
+      assert.ok(bar <= nav, `at ${y}: bar ends at ${bar}, navigation starts at ${nav}`);
+    }
     await page.context().close();
   });
 

@@ -28,7 +28,7 @@ export default {
   title: 'Your picks',
   render(root, { signal }) {
     const champions = h('div');
-    const body = h('div');
+    const body = h('div', { class: 'pick-body' });
     root.append(predictTabs('predict'), body, champions);
     const reload = () => load(body, signal, async () => {
       const race = await nextRace(signal);

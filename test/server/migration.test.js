@@ -74,6 +74,8 @@ test('migrating twice, or on a new database, is safe', async t => {
 test('data written by the old app after conversion stops the start instead of being lost', async t => {
     const db = database(t);
     await restoreBackup(db, structuredClone(legacy), quiet);
+    await db.run("INSERT INTO f1_drivers (name, auth_id) VALUES ('admin', 'admin_override')");
+    await migrate(db, quiet); // starting the old app alone changes nothing that matters
     await db.run("UPDATE f1_drivers SET total_score = total_score + 1 WHERE id = 3");
     await assert.rejects(migrate(db, quiet), /version 8 app wrote data/);
 });

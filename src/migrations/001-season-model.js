@@ -253,7 +253,9 @@ async function legacyFingerprint(db) {
     for (const table of ['f1_round_history', 'f1_prediction_archive', 'f1_predictions_v4', 'f1_drivers']) {
         if (!await db.get("SELECT 1 AS yes FROM sqlite_master WHERE type = 'table' AND name = ?", [table])) continue;
         const total = table === 'f1_drivers' ? 'COALESCE(SUM(total_score), 0)' : '0';
-        const row = await db.get(`SELECT COUNT(*) AS rows_, COALESCE(MAX(id), 0) AS last, ${total} AS total FROM ${table}`);
+        // Version 8 adds an empty "admin" driver whenever it starts. That is not player data.
+        const people = table === 'f1_drivers' ? "WHERE name != 'admin'" : '';
+        const row = await db.get(`SELECT COUNT(*) AS rows_, COALESCE(MAX(id), 0) AS last, ${total} AS total FROM ${table} ${people}`);
         parts.push(`${table}:${row.rows_}:${row.last}:${row.total}`);
     }
     return parts.join(' ');

@@ -35,13 +35,17 @@ Bonuses are added once, the winner is fixed and the season moves to History.
 
 ## Start the next season
 
-1. Copy `src/data/seasons/2026.json` to the new year. Update teams, drivers, car numbers, colors and the prize text.
-2. Update `src/data/driver-careers.json`, including its `as_of` date.
-3. Run `npm test`. A mistake in the team list stops the app from starting, with the reason.
-4. Release to the test environment with `F1_SEASON` set to the new year in **both** services. Check the calendar and submit a pick.
-5. Release to production, the data service first.
+The 2027 grid is ready in `src/data/seasons/2027.json`. It follows the FIA entry list of 18 December 2026.
 
-Previous seasons stay in the same database. Players join a new season with their first pick.
+1. Check the grid against the newest FIA entry list. For a later year, copy the file first. Car numbers matter: they identify drivers in results.
+2. Check the prize text in the same file.
+3. Run `node scripts/update-careers.js 2027`, then fill in the nationality and debut of new drivers.
+4. Run `npm test` and `npm run test:weekend`. A mistake in the grid stops the app from starting, with the reason.
+5. Close the old season.
+6. Set `F1_SEASON` to the new year in **both** services, in the test environment first. Check the calendar and submit a pick.
+7. Release to production, the data service first.
+
+Previous seasons stay in the same database. Players join a new season with their first race pick.
 
 A season with a different number of cars needs a rule decision first: the picks for P21, P22 and the 11th team assume 22 cars.
 

@@ -25,6 +25,8 @@ function loadSeasonFile(season) {
     if (data.season !== season) throw new Error(`${file} says season ${data.season}, expected ${season}`);
     if (!data.teams.length || data.teams.some(team => team.drivers.length !== 2)) throw new Error(`${file}: every team needs exactly two drivers`);
     if (new Set(drivers).size !== drivers.length) throw new Error(`${file}: duplicate driver`);
+    const numbers = data.teams.flatMap(team => team.drivers.map(driver => driver.num));
+    if (numbers.some(number => !Number.isInteger(number)) || new Set(numbers).size !== numbers.length) throw new Error(`${file}: every driver needs their own car number`);
     return data;
 }
 

@@ -32,6 +32,12 @@ The browser tests need Google Chrome:
 npm run test:web
 ```
 
+With f1-live-api next to this folder, this plays a season against a simulated Formula 1, including crashes and lost connections:
+
+```bash
+npm run test:weekend
+```
+
 ## How it is organized
 
 | Path | Responsibility |
