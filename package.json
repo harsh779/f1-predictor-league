@@ -7,7 +7,8 @@
     "start": "node server.js",
     "dev": "ENABLE_LOCAL_AUTH=1 node --watch server.js",
     "check": "node scripts/check-syntax.js",
-    "test": "npm run check && node --test test/server/*.test.js"
+    "test": "npm run check && node --test test/server/*.test.js",
+    "test:web": "node --test test/web/*.test.js"
   },
   "license": "ISC",
   "type": "commonjs",
@@ -21,5 +22,8 @@
     "express-rate-limit": "^8.6.2",
     "jsonwebtoken": "^9.0.3"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
 }

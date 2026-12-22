@@ -26,6 +26,12 @@ The database is a local file. Nothing is sent to Discord unless `DISCORD_WEBHOOK
 npm test
 ```
 
+The browser tests need Google Chrome:
+
+```bash
+npm run test:web
+```
+
 ## How it is organized
 
 | Path | Responsibility |

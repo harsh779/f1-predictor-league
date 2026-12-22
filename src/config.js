@@ -1,8 +1,19 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { version } = require('../package.json');
+const { version: release } = require('../package.json');
+
+/** Changes whenever any public file changes, so installed apps always notice an update. */
+function buildVersion(dir = path.join(__dirname, '..', 'public')) {
+    const hash = crypto.createHash('sha256');
+    for (const name of fs.readdirSync(dir, { recursive: true }).map(String).sort()) {
+        const file = path.join(dir, name);
+        if (fs.statSync(file).isFile()) hash.update(name).update(fs.readFileSync(file));
+    }
+    return `${release}-${hash.digest('hex').slice(0, 8)}`;
+}
 
 function loadSeasonFile(season) {
     const file = path.join(__dirname, 'data', 'seasons', `${season}.json`);
@@ -29,7 +40,7 @@ function loadConfig(env = process.env) {
     }
     const season = Number(env.F1_SEASON || 2026);
     return {
-        version,
+        version: buildVersion(),
         port,
         appUrl,
         production,
@@ -49,4 +60,4 @@ function loadConfig(env = process.env) {
     };
 }
 
-module.exports = { loadConfig, loadSeasonFile };
+module.exports = { loadConfig, loadSeasonFile, buildVersion };

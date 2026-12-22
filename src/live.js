@@ -105,7 +105,7 @@ function createLive({ api, calendar, careers, http = axios, now = Date.now }) {
             timing: timing || { drivers: [] },
             raceControl: Array.isArray(raceControl) ? raceControl.filter(Boolean).slice(0, 40) : [],
             pits: Array.isArray(pits?.drivers) ? pits.drivers : [],
-            teamRadio: normalizeRadio(radio),
+            teamRadio: { messages: normalizeRadio(radio) },
             weather: normalizeLiveWeather(weather, status.last_update)
         };
     }

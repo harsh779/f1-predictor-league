@@ -35,7 +35,7 @@ test('issue 7: a hundred viewers cost the data service one set of requests', asy
     const board = boards[0].json;
     assert.equal(board.raceControl.length, 1);
     assert.equal(board.weather.windKmh, 7.2);
-    assert.deepEqual(board.teamRadio.map(item => item.audio_url), ['/api/live/radio-audio?path=2026%2Fx%2Fy.mp3', null]);
+    assert.deepEqual(board.teamRadio.messages.map(item => item.audio_url), ['/api/live/radio-audio?path=2026%2Fx%2Fy.mp3', null]);
 });
 
 test('the last good calendar survives an outage and a restart', async t => {
