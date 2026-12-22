@@ -10,7 +10,7 @@ const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 test('the offline shell lists every page file exactly once', () => {
   const shell = [...read('/sw.js').match(/const SHELL = \[([\s\S]*?)\]/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
-  assert.deepEqual([...shell].sort(), files.filter(f => !['/sw.js', '/js/package.json'].includes(f)).sort());
+  assert.deepEqual([...shell].sort(), files.filter(f => !['/sw.js', '/js/package.json'].includes(f) && !/^\/google\w+\.html$/.test(f)).sort()); // Google's proof of ownership is not a page
 });
 test('pages never build markup from strings', () => {
   for (const f of files.filter(f => f.endsWith('.js'))) assert.doesNotMatch(read(f), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(/, f);

@@ -295,6 +295,10 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
 
   await t.test('the privacy page opens without signing in, and from the installed app', async () => {
     const page = await open('', { signedIn: false });
+    // Google shows the name of the app at sign-in only if this public page explains the app and links to its privacy policy.
+    assert.match(await page.innerText('h1'), /^F1\s+Strategy League$/);
+    assert.match(await text(page), /prediction game/);
+    await shot(page, 'front-390');
     await page.getByRole('link', { name: 'Privacy' }).click();
     await page.getByRole('heading', { name: 'Who can see it' }).waitFor();
     assert.equal(new URL(page.url()).pathname, '/privacy.html');

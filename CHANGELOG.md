@@ -11,6 +11,7 @@ session that introduced the practice and back-fills that day's commits.
 ### Added
 - Admin can send a test message to Discord.
 - A privacy page, open without signing in.
+- The page before signing in explains the game, so that Google can show the name of the app at sign-in.
 
 ### Changed
 - Live screens receive only the values that changed, and answers are compressed. One viewer uses about 1.1 MB an hour.

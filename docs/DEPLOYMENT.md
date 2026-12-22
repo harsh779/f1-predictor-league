@@ -35,6 +35,12 @@ or in a folder next to this one. Both can share a database, because their tables
 - Both together used about 190 MB of 512 MB and about 3% of a processor core on Render's free service, in a simulated race with
   120 viewers (`test/load`). A real live session has not been measured.
 
+## Google sign-in
+
+Google shows the name "F1 Strategy League" only while its branding check passes. The check needs the public front page, which
+must explain the app and link to `/privacy.html`, and proof of ownership in Google Search Console: `public/google*.html`.
+Do not remove that file.
+
 ## Release
 
 1. Push to the branch of the test environment. CI must be green.
