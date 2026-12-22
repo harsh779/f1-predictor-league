@@ -109,6 +109,33 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.context().close();
   });
 
+  await t.test('the live screen survives a lost request and says when Formula 1 is silent', async () => {
+    const page = await open('#/live', { scenario: 'live' });
+    await page.getByText('TRACK LIMITS: CAR 4 WARNING').waitFor();
+    const before = mock.state.boards;
+    await page.waitForTimeout(2300);
+    assert.ok(mock.state.boards - before >= 3, 'the server decides how often');
+    mock.state.silent = 45;
+    await page.getByText('Formula 1 has sent nothing for 45 seconds').waitFor({ timeout: 3000 });
+    await shot(page, 'live-silent-390', false);
+    mock.state.silent = null;
+    await page.getByText('Formula 1 has sent nothing').waitFor({ state: 'hidden', timeout: 3000 });
+
+    mock.state.hang = 1;
+    const lost = Date.now();
+    await page.getByText('Connection lost. Trying again.').waitFor({ timeout: 9000 });
+    await page.getByText(/^updated|updated/).first().waitFor({ timeout: 4000 });
+    assert.ok(Date.now() - lost < 11_000, `back after ${Date.now() - lost} ms`);
+    // Coming back to the app cancels a request that is stuck, instead of waiting for it.
+    mock.state.hang = 1; await page.waitForTimeout(700);
+    const returned = mock.state.boards;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForTimeout(800);
+    assert.ok(mock.state.boards > returned);
+    assert.match(await text(page), /1:31\.204/);
+    await page.context().close();
+  });
+
   await t.test('the archive chart is visible and drawn, and empty sessions are skipped', async () => {
     const page = await open('#/live', {}, { width: 1440 });
     assert.match(await text(page), /Latest result: Japanese GP, Race/);

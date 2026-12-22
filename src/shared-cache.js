@@ -10,6 +10,7 @@ const MAX_ENTRIES = 300;
  *
  * ttlMs: how long an answer is current.
  * backgroundMs: up to this age an old answer is returned at once while a new one loads.
+ * restMs: how long to leave the source alone after a failure.
  * staleMs: up to this age an old answer replaces a failed refresh.
  */
 function createSharedCache({ now = Date.now, retryPauseMs = RETRY_PAUSE_MS, maxEntries = MAX_ENTRIES } = {}) {
@@ -35,7 +36,7 @@ function createSharedCache({ now = Date.now, retryPauseMs = RETRY_PAUSE_MS, maxE
         return entry.pending;
     }
 
-    async function get(key, { ttlMs, staleMs = 0, backgroundMs = 0 }, load) {
+    async function get(key, { ttlMs, staleMs = 0, backgroundMs = 0, restMs = retryPauseMs }, load) {
         const entry = entries.get(key) || { value: undefined, at: -Infinity, pending: null, error: null, failedAt: -Infinity };
         entries.delete(key);
         entries.set(key, entry); // most recently used goes last
@@ -43,7 +44,7 @@ function createSharedCache({ now = Date.now, retryPauseMs = RETRY_PAUSE_MS, maxE
         const answer = stale => ({ value: entry.value, stale, at: entry.at });
         if (age < ttlMs) return answer(false);
 
-        const resting = entry.error && now() - entry.failedAt < retryPauseMs;
+        const resting = entry.error && now() - entry.failedAt < restMs;
         if (age < backgroundMs) {
             if (!resting) refresh(key, entry, load).catch(() => {});
             return answer(true);

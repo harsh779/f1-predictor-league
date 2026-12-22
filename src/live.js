@@ -9,6 +9,9 @@ const { normalizeName } = require('./rules');
 
 const STATIC_BASE = 'https://livetiming.formula1.com/static/';
 const MINUTE = 60_000;
+const QUIET_SECONDS = 15;
+/** How soon a viewer asks again. The more people watch, the longer, so that the free data of the busiest month is enough. */
+const PACE = [[30, 2000], [60, 3000], [Infinity, 5000]];
 
 const number = value => (value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value));
 
@@ -112,17 +115,33 @@ function createLive({ api, calendar, careers, http = axios, now = Date.now }) {
         };
     }
 
+    const seen = new Map(); // account → last asked
+    function pace(live, race) {
+        const at = now();
+        if (!live) {
+            // Around a session everybody waits for the start.
+            const soon = Object.values(race?.sessions || {}).filter(Boolean).some(time => at > Date.parse(time) - 10 * MINUTE && at < Date.parse(time) + 150 * MINUTE);
+            return soon ? 10_000 : MINUTE;
+        }
+        for (const [account, last] of seen) if (at - last > 30_000) seen.delete(account);
+        return PACE.find(([most]) => seen.size <= most)[1];
+    }
+
     async function buildBoard() {
-        const read = (path, ttlMs) => api.read(path, { ttlMs, staleMs: 2 * MINUTE }).then(answer => answer.value, () => null);
-        const [status, { race, seasonComplete }] = await Promise.all([api.read('/status', { ttlMs: 4000, staleMs: 2 * MINUTE }).then(answer => answer.value), calendar.current()]);
+        // One failed request must not hold the board back, so the next one tries again at once.
+        const quick = { staleMs: 2 * MINUTE, restMs: 1000, timeout: 3000 };
+        let late = false; // an older copy had to be used
+        const read = (path, ttlMs) => api.read(path, { ttlMs, ...quick }).then(answer => { late ||= answer.stale && path === '/timing'; return answer.value; }, () => { late ||= path === '/timing'; return null; });
+        const [status, { race, seasonComplete }] = await Promise.all([api.read('/status', { ttlMs: 1000, ...quick }).then(answer => { late ||= answer.stale; return answer.value; }), calendar.current()]);
         const live = Boolean(status.live);
         // Between sessions nothing changes, so the slower parts are not requested at all.
         const [timing, raceControl, pits, radio, weather] = live
-            ? await Promise.all([read('/timing', 4000), read('/race-control', 8000), read('/pits', 8000), read('/team-radio', 15_000), read('/weather', 30_000)])
+            ? await Promise.all([read('/timing', 1000), read('/race-control', 8000), read('/pits', 8000), read('/team-radio', 15_000), read('/weather', 30_000)])
             : [];
+        const silent = live ? Math.floor((now() - Date.parse(status.last_update)) / 1000) : 0;
         const next = seasonComplete ? null : nextSessionOf(race, now());
         return {
-            live, stale: Boolean(status.stale), fetchedAt: new Date(now()).toISOString(), nextSession: next,
+            live, stale: Boolean(status.stale) || late, nextMs: pace(live, race), silentSeconds: silent >= QUIET_SECONDS ? silent - (silent % 5) : null, fetchedAt: new Date(now()).toISOString(), nextSession: next,
             status: { session: status.session || null, track_status: status.track_status || null, lap_count: status.lap_count || null },
             ...leanSections({ timing, raceControl, pits, radio: normalizeRadio(radio) }),
             weather: normalizeLiveWeather(weather, status.last_update)
@@ -132,9 +151,10 @@ function createLive({ api, calendar, careers, http = axios, now = Date.now }) {
     let delayed = {};
     return {
         encodeBoard: createBoardEncoder(),
+        watching: account => { if (account) seen.set(account, now()); },
         /** Everything the Live screen needs, built once for all viewers. */
         async board() {
-            const answer = await cache.get('board', { ttlMs: 4000, staleMs: 2 * MINUTE }, buildBoard);
+            const answer = await cache.get('board', { ttlMs: 1000, staleMs: 2 * MINUTE, restMs: 1000 }, buildBoard);
             if (!answer.stale) return answer.value;
             if (delayed.from !== answer.value) delayed = { from: answer.value, board: { ...answer.value, stale: true } };
             return delayed.board;

@@ -35,9 +35,10 @@ workspace can use up the rest, and then Render stops all of them, the league inc
 
 Render's free plan includes 5 GB of outgoing data a month. Without a payment card, Render stops the services when it is used up.
 
-- One viewer used 1.08 MB an hour in a simulated race with 100 viewers, half of them with one driver's telemetry open
-  (`test/load/viewers.js`, 22 December 2026, measured locally, without the headers that Render adds).
-- The busiest month of 2027 is October, with 24 hours of sessions. 100 people watching every minute need about 2.6 GB.
+- The Live screen asks every 2 seconds with up to 30 viewers, every 3 seconds with up to 60, and every 5 seconds above that.
+- One viewer used 1.9 MB an hour with 25 viewers and 1.2 MB with 100, half of them with one driver's telemetry open (`test/load`,
+  22 December 2026, simulated race, measured locally, without the headers that Render adds).
+- The busiest month of 2027 is October, with 24 hours of sessions. 25 people watching every minute need about 1.1 GB, 100 people about 2.9 GB.
 - Look at Render, Billing, Included Bandwidth after the first race weekend. A real session has not been measured.
 
 ## Before the first race of 2027

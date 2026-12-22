@@ -27,8 +27,8 @@ export function forgetStale() {
   announceStale();
 }
 
-async function request(path, { method = 'GET', body, signal, keepalive } = {}) {
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+async function request(path, { method = 'GET', body, signal, keepalive, timeoutMs = TIMEOUT_MS } = {}) {
+  const timeout = AbortSignal.timeout(timeoutMs);
   let response;
   try {
     response = await fetch(path, {

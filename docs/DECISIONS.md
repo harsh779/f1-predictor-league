@@ -112,3 +112,11 @@ source would have discarded all of that for no benefit.
 **Limit people who only watch to 100.** Free hosting stops the app for everybody when the monthly data is used up. Members are never refused.
 
 **Without a scored race, stand last.** Scores are usually negative, so zero would lead the table.
+
+## 2026-12-22: Live timing that keeps moving
+
+**What went wrong in 2026.** All viewers shared 100 requests a minute and each one used 48, so the third viewer stopped the timings for everybody. The page gave up after three lost connections. Small updates erased tyres and sector times. The proxy failed on 8 December.
+
+**Ask more often while few people watch.** Every 2 seconds up to 30 viewers. Free hosting limits the monthly data, so the pace drops with the audience. Rejected: one open stream per viewer, because uncompressed it needs more data than asking.
+
+**Say it when timings are old.** A frozen table that looks current is worse than a message.
