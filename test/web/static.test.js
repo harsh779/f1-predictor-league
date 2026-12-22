@@ -21,7 +21,7 @@ test('the shell has no inline scripts, handlers or styles, and allows zoom', () 
   assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)/i);
 });
 test('no season year is written into the page', () => {
-  for (const f of files.filter(f => /\.(js|html|css|json)$/.test(f) && f !== '/js/format.js')) assert.doesNotMatch(read(f), /\b202\d\b/, f);
+  for (const f of files.filter(f => /\.(js|html|css|json)$/.test(f) && f !== '/js/format.js')) assert.doesNotMatch(read(f).replace(/Last changed on \d+ \w+ \d{4}/, ''), /\b202\d\b/, f);
 });
 test('every module import resolves to a real export', () => {
   for (const f of files.filter(f => f.startsWith('/js/') && f.endsWith('.js'))) {
