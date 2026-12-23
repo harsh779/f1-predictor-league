@@ -143,7 +143,7 @@ progress::-webkit-progress-bar { background: var(--line); } progress::-webkit-pr
 .live-grid > * { min-width: 0; } .road-hint { margin-bottom: 10px; }
 .table-live .road { display: none; }
 .is-race { --space: 0px; } .is-race .team-bar { display: none; }
-.is-race tbody td { border-bottom: 0; vertical-align: top; padding-block: calc(var(--space) + 5px) 5px; height: calc(var(--space) + 40px); transition: padding .6s, height .6s; }
+.is-race tbody td { border-bottom: 0; vertical-align: top; padding-block: calc(var(--space) + 5px) 5px; height: calc(var(--space) + 40px); }
 .is-race .road { display: table-cell; position: relative; width: 26px; min-width: 26px; padding-inline: 0; }
 .is-race tbody .road::before, .is-race tbody .road::after { content: ''; position: absolute; left: 10px; width: 5px; background: var(--line); }
 .is-race tbody .road::before { top: 0; height: calc(var(--space) + 18px); } .is-race tbody .road::after { top: calc(var(--space) + 18px); bottom: 0; }
@@ -172,4 +172,8 @@ progress::-webkit-progress-bar { background: var(--line); } progress::-webkit-pr
   :root { --edge: 72px; }
   .hero > .hero-action:has(.countdown) { grid-template-columns: max-content max-content; column-gap: 72px; } .hero-action:has(.countdown) > * { grid-column: 1; } .hero-action:has(.countdown) > .btn { grid-area: 2 / 2; align-self: center; } .hero-action:has(.countdown) > .pick-status { grid-area: 3 / 2; }
 }
-@media (prefers-color-scheme: dark) { .tabbar a[aria-current] { color: var(--text); } }
+:root[data-mode=dark] .tabbar a[aria-current] { color: var(--text); }
+.appearance { margin: 0 0 var(--gap); border: 0; min-width: 0; } .appearance legend { float: left; width: 100%; margin-bottom: 12px; padding: 0; font-size: 1.15rem; font-weight: 700; } .appearance .fine { margin-top: 10px; }
+.choices { clear: both; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; max-width: 460px; padding: 4px; border-radius: 26px; background: var(--surface-2); }
+.choices label { position: relative; display: grid; place-items: center; min-height: 44px; border-radius: 22px; color: var(--muted); font-weight: 600; cursor: pointer; } .choices input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.choices label:has(:checked) { background: var(--btn); color: var(--btn-ink); } .choices label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }

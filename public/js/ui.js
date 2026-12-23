@@ -15,16 +15,31 @@ export function errorState(error, retry) {
     retry && h('button', { class: 'btn btn-secondary', type: 'button', on: { click: retry } }, 'Try again'));
 }
 
-/** Loads data into an element: skeleton, then content, or an error with a retry button. */
-export async function load(el, signal, loader, render, { rows = 4 } = {}) {
-  fill(el, skeleton(rows));
+/**
+ * Loads data into an element: skeleton, then content, or an error with a retry button.
+ * With `instant` the copy this device saved is shown at once, and only drawn again if the server's answer is different.
+ * The loader gets `{ signal, saved }` to pass on. Not for forms: a second drawing would interrupt whoever is filling them in.
+ */
+export async function load(el, signal, loader, render, { rows = 4, instant = false } = {}) {
+  let shown = null;
+  if (instant) {
+    try {
+      const copy = await loader({ signal, saved: true });
+      const view = await render(copy);
+      if (signal.aborted) return;
+      fill(el, view);
+      shown = JSON.stringify(copy);
+    } catch { /* nothing usable saved */ }
+  }
+  if (shown === null) fill(el, skeleton(rows));
   try {
-    const data = await loader();
-    if (!signal.aborted) fill(el, await render(data));
+    const data = await loader({ signal });
+    if (signal.aborted || JSON.stringify(data) === shown) return;
+    fill(el, await render(data));
   } catch (error) {
     if (signal.aborted) return;
     if (!('status' in error)) console.error(error);
-    fill(el, errorState(error, () => load(el, signal, loader, render, { rows })));
+    fill(el, errorState(error, () => load(el, signal, loader, render, { rows, instant })));
   }
 }
 
@@ -84,6 +99,7 @@ export function countdownView(target, signal, onDone) {
   countdown(target).forEach((part, i) => el.append(h('span', {}, cells[i], h('small', {}, part.label))));
   let retry;
   const timer = setInterval(() => {
+    if (!el.isConnected) { clearInterval(timer); return; } // drawn again meanwhile
     const parts = countdown(target);
     parts.forEach((part, i) => { cells[i].textContent = part.value; });
     if (parts.every(part => part.value === 0)) { clearInterval(timer); if (onDone) retry = setTimeout(onDone, waitAfter(target)); }

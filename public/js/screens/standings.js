@@ -23,18 +23,19 @@ export default {
     head.append(pageHead('Standings', tab === 'league' ? `${season} league` : `${state.config.season} world championship`));
     // A result notification opens the explanation of that race.
     if (tab === 'league' && first === 'round' && second) openScore({ playerId: state.me.id, season, slug: second }, signal);
-    if (tab !== 'league') return load(body, signal, () => getSaved(`/api/standings/${tab}`, { signal }), data => championship(data, tab === 'drivers'), { rows: 10 });
-    getSaved('/api/seasons', { signal }).then(seasons => {
-      if (signal.aborted || seasons.length < 2) return;
+    if (tab !== 'league') return load(body, signal, ask => getSaved(`/api/standings/${tab}`, ask), data => championship(data, tab === 'drivers'), { rows: 10, instant: true });
+    const choice = seasons => {
+      if (signal.aborted || seasons.length < 2 || head.querySelector('select')) return;
       head.querySelector('.page-head').append(h('label', { class: 'select-label' }, 'Season ',
         h('select', { on: { change: e => { location.hash = `#/standings/season/${e.target.value}`; } } }, seasons.map(s => h('option', { value: s.season, selected: s.season === season }, s.season)))));
-    }).catch(() => {});
-    load(body, signal, async () => {
+    };
+    getSaved('/api/seasons', { saved: true }).then(choice).catch(() => {}).then(() => getSaved('/api/seasons', { signal })).then(choice).catch(() => {});
+    load(body, signal, async ask => {
       // The chart, the arrows and the result card are extras: the table never waits for a problem with them.
-      const extra = path => getSaved(path, { signal }).catch(() => null);
-      const [rows, progress, races] = await Promise.all([getSaved(`/api/season-leaderboard?season=${season}`, { signal }), extra(`/api/season-progress?season=${season}`), season === state.config.season ? extra('/api/calendar') : null]);
+      const extra = path => getSaved(path, ask).catch(error => { if (ask.saved) throw error; return null; });
+      const [rows, progress, races] = await Promise.all([getSaved(`/api/season-leaderboard?season=${season}`, ask), extra(`/api/season-progress?season=${season}`), season === state.config.season ? extra('/api/calendar') : null]);
       return { rows, progress, races };
-    }, data => league(data, season, signal), { rows: 10 });
+    }, data => league(data, season, signal), { rows: 10, instant: true });
   }
 };
 
@@ -88,7 +89,7 @@ function league({ rows, progress, races }, season, signal) {
     h('tbody', {}, ranked(rows).map(row => {
       const id = `rounds-${row.player_id}`;
       const detail = h('tr', { id, class: 'detail-row', hidden: true }, h('td', { colspan: 6 }));
-      const showRounds = () => load(detail.firstChild, signal, () => getSaved(`/api/players/${row.player_id}/scores?season=${season}`, { signal }), scores => roundList(scores, slug => openScore({ playerId: row.player_id, season, slug }, signal)), { rows: 2 });
+      const showRounds = () => load(detail.firstChild, signal, ask => getSaved(`/api/players/${row.player_id}/scores?season=${season}`, ask), scores => roundList(scores, slug => openScore({ playerId: row.player_id, season, slug }, signal)), { rows: 2, instant: true });
       const toggle = h('button', { class: 'icon-btn', type: 'button', 'aria-expanded': 'false', 'aria-controls': id, 'aria-label': `Round scores for ${properName(row.name)}`,
         on: { click: () => { detail.hidden = !detail.hidden; if (!detail.hidden) showRounds(); toggle.setAttribute('aria-expanded', String(!detail.hidden)); } } }, icon('chevron', 'icon chevron'));
       return [h('tr', { class: row.player_id === state.me.id && 'is-me' },

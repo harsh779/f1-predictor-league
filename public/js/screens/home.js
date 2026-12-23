@@ -1,6 +1,6 @@
 import { h } from '../dom.js';
-import { get, getSaved } from '../api.js';
-import { myPicks, nextRace, state } from '../state.js';
+import { getSaved } from '../api.js';
+import { askForPicks, myPicks, nextRace, state } from '../state.js';
 import { dateRange, dateTime, plural, properName, sessionList, shortDate, shortRace, signed, zone } from '../format.js';
 import { band, card, countdownView, emptyState, linkButton, load, movement, shared } from '../ui.js';
 import { seasonStory } from '../progress.js';
@@ -20,32 +20,37 @@ export default {
 
     if (state.me.playing) pushOffer().then(offer => { if (offer && !signal.aborted) hero.after(offer); }, () => {});
 
-    const race = shared(() => nextRace(signal));
-    const leaders = shared(() => getSaved('/api/season-leaderboard', { signal }));
+    const [freshRace, freshLeaders] = [shared(() => nextRace(signal)), shared(() => getSaved('/api/season-leaderboard', { signal }))];
+    const race = ask => (ask.saved ? nextRace(signal, ask) : freshRace());
+    const leaders = ask => (ask.saved ? getSaved('/api/season-leaderboard', ask) : freshLeaders());
     const complete = r => r.status === 'season_complete';
 
-    load(hero, signal, async () => {
-      const r = await race();
+    load(hero, signal, async ask => {
+      const picks = state.me.playing ? askForPicks(signal, ask) : null;
+      const r = await race(ask);
       const [rows, seasons, saved] = await Promise.all([
-        complete(r) && state.me.member ? leaders() : null,
-        complete(r) && state.me.member ? getSaved('/api/seasons', { signal }) : null,
-        r.status === 'open' && state.me.member ? myPicks(r, signal) : null
+        complete(r) && state.me.member ? leaders(ask) : null,
+        complete(r) && state.me.member ? getSaved('/api/seasons', ask) : null,
+        r.status === 'open' && state.me.member ? myPicks(r, signal, picks || undefined) : null
       ]);
+      if (ask.saved && saved?.unknown) throw new Error('The saved picks are for another race.');
       return { r, rows, closed: seasons?.find(x => x.season === r.season)?.status === 'closed', mine: saved };
-    }, ({ r, rows, closed, mine }) => complete(r) ? seasonHero(r, rows || [], closed) : state.me.member ? raceHero(r, mine || {}, signal, redraw) : watcherHero(r, signal, redraw), { rows: 5 });
+    }, ({ r, rows, closed, mine }) => complete(r) ? seasonHero(r, rows || [], closed) : state.me.member ? raceHero(r, mine || {}, signal, redraw) : watcherHero(r, signal, redraw), { rows: 5, instant: true });
 
     // Between seasons there is no weekend to show, so its column is left out.
-    race().then(r => { columns.classList.toggle('single', complete(r)); }, () => { columns.classList.add('single'); });
-    load(weather, signal, async () => {
-      const r = await race();
-      return { r, w: complete(r) ? null : await get('/api/live/weather', { signal }).catch(() => null) };
-    }, trackCard);
-    load(weekend, signal, race, schedule, { rows: 5 });
-    load(news, signal, () => getSaved('/api/paddock-news', { signal }), newsList);
-    if (state.me.member) load(board, signal, async () => {
-      const [rows, progress] = await Promise.all([leaders(), getSaved('/api/season-progress', { signal }).catch(() => null)]);
+    const fit = r => { columns.classList.toggle('single', complete(r)); };
+    race({ saved: true }).then(fit, () => {});
+    race({}).then(fit, () => { columns.classList.add('single'); });
+    load(weather, signal, async ask => {
+      const r = await race(ask);
+      return { r, w: complete(r) ? null : await getSaved('/api/live/weather', ask).catch(() => null) };
+    }, trackCard, { instant: true });
+    load(weekend, signal, race, schedule, { rows: 5, instant: true });
+    load(news, signal, ask => getSaved('/api/paddock-news', ask), newsList, { instant: true });
+    if (state.me.member) load(board, signal, async ask => {
+      const [rows, progress] = await Promise.all([leaders(ask), getSaved('/api/season-progress', ask).catch(() => null)]);
       return { rows, story: seasonStory(progress, rows) };
-    }, leaderList, { rows: 5 });
+    }, leaderList, { rows: 5, instant: true });
   }
 };
 

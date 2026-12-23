@@ -67,7 +67,12 @@ export async function get(path, options = {}) {
  * GET that remembers its last answer and falls back to it when the server is
  * unreachable. `isStale` tells the caller that the answer is an old copy.
  */
-export async function getWithAge(path, options = {}) {
+export async function getWithAge(path, { saved = false, ...options } = {}) {
+  if (saved) { // only what this device has, without asking the server
+    const copy = readSaved(path);
+    if (!copy) throw new ApiError('Nothing saved yet.', { code: 'NOT_SAVED' });
+    return { data: copy.data, isStale: true };
+  }
   try {
     const data = await get(path, options);
     remember(path, data);

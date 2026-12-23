@@ -1,17 +1,16 @@
 /* The race colours, and every colour that follows from them, are set by js/theme.js. These are for the moment before that, and for pages without it. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --race: #d00500; --race-ink: #fff; --accent: #c20500;
   --bg: #fff; --surface: #fcf1f1; --surface-2: #fae5e4; --text: #2b0f11; --muted: #62494f; --line: #e0c5c8; --line-strong: #95707a; --btn: #360f11; --btn-ink: #fff;
   --red: #b00d00; --red-soft: #fde4e1; --gold: #6f5200; --gold-soft: #faedc4; --green: #0a662d; --green-soft: #dcf2e3; --purple: #7a2aa8; --focus: #1b5fd1; --shade: #0003;
   --font: 'Bricolage Grotesque', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --radius: 16px; --gap: 16px; --tabbar: 0px; --edge: 44px;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --accent: #ff8d88; --bg: #200b0e; --surface: #301214; --surface-2: #3c1416; --text: #fff5f5; --muted: #d9b5b7; --line: #672a2d; --line-strong: #a9777c; --btn: #fff; --btn-ink: #540d0b;
-    --red: #ff9a91; --red-soft: #5a1712; --gold: #f3cf69; --gold-soft: #453609; --green: #79dd9d; --green-soft: #123f24; --purple: #d6a8ff; --focus: #8ab8ff; --shade: #0009;
-  }
+:root[data-mode=dark] {
+  color-scheme: dark;
+  --accent: #ff8d88; --bg: #200b0e; --surface: #301214; --surface-2: #3c1416; --text: #fff5f5; --muted: #d9b5b7; --line: #672a2d; --line-strong: #a9777c; --btn: #fff; --btn-ink: #540d0b;
+  --red: #ff9a91; --red-soft: #5a1712; --gold: #f3cf69; --gold-soft: #453609; --green: #79dd9d; --green-soft: #123f24; --purple: #d6a8ff; --focus: #8ab8ff; --shade: #0009;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

@@ -9,10 +9,10 @@ import { PICK_GROUPS } from './screens/predict.js';
 export function openScore({ playerId, season, slug }, signal) {
   const body = h('div');
   const dialog = openDialog({ title: 'Round score', content: body });
-  load(body, signal, () => getSaved(`/api/players/${playerId}/scores/${encodeURIComponent(slug)}?season=${season}`, { signal }), data => {
+  load(body, signal, ask => getSaved(`/api/players/${playerId}/scores/${encodeURIComponent(slug)}?season=${season}`, ask), data => {
     dialog.setTitle(`${shortRace(data.race_name)}: ${properName(data.name)}`);
     return explain(data);
-  }, { rows: 8 });
+  }, { rows: 8, instant: true });
 }
 
 function explain({ kind, score, detail }) {

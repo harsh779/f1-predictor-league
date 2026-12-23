@@ -1,5 +1,5 @@
 import { h, fill, icon } from './dom.js';
-import { events, getSaved, ApiError, forgetSaved, forgetStale } from './api.js';
+import { events, getSaved, readSaved, ApiError, forgetSaved, forgetStale } from './api.js';
 import { state, nextRace } from './state.js';
 import { dateTime } from './format.js';
 import { closeAllDialogs } from './dialog.js';
@@ -113,11 +113,14 @@ window.addEventListener('hashchange', () => { route(); main.focus({ preventScrol
 
 async function readConfig() {
   state.config = await getSaved('/api/config');
-  document.getElementById('brand-name').textContent = `${state.config.season} League`;
   registerWorker(state.config.version);
 }
 
 async function start() {
+  if (await startFromSaved()) return;
+  // Asked together. Without a configuration nothing can be drawn, not even the login screen.
+  const me = getSaved('/api/me');
+  me.catch(() => {});
   try {
     await readConfig();
   } catch (error) {
@@ -125,21 +128,52 @@ async function start() {
     return;
   }
   try {
-    state.me = await getSaved('/api/me');
+    state.me = await me;
   } catch (error) {
     // Only a real "not signed in" answer shows the login screen.
     if (error instanceof ApiError && error.status === 401) signedOut();
     else fill(main, errorState(error, start));
     return;
   }
-  document.getElementById('account').textContent = state.me.name;
   await useInvitation();
-  drawNav();
+  open();
+}
+
+function open() {
+  frame();
   show(true);
   route();
   nextRace().catch(() => {}); // the colours of the race, also on screens that do not ask for it
   syncPush().catch(() => {});
 }
+
+/** The parts around the screens. */
+function frame() {
+  document.getElementById('brand-name').textContent = `${state.config.season} League`;
+  document.getElementById('account').textContent = state.me.name;
+  drawNav();
+}
+
+/**
+ * Somebody who used the app before sees it at once. The server is asked at the same time, and what
+ * changed is drawn again. Who is not signed in any more gets the login screen (the signed-out event).
+ */
+async function startFromSaved() {
+  const [config, me] = ['/api/config', '/api/me'].map(path => readSaved(path)?.data);
+  if (!config || !me || loginError || invited()) return false;
+  Object.assign(state, { config, me });
+  open();
+  const before = JSON.stringify([config, me]);
+  try {
+    const [, fresh] = await Promise.all([readConfig(), getSaved('/api/me')]);
+    if (!state.me || JSON.stringify([state.config, fresh]) === before) return true;
+    state.me = fresh;
+    frame();
+    if (!document.querySelector('dialog[open]')) route({ keepPosition: true });
+  } catch { /* The screens report a connection problem themselves. */ }
+  return true;
+}
+const invited = () => { try { return Boolean(sessionStorage.getItem('invite')); } catch { return false; } };
 
 /** Somebody who only watched and then opened the invitation link. */
 async function useInvitation() {
