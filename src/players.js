@@ -4,9 +4,18 @@ const { AppError } = require('./errors');
 const { normalizeName } = require('./rules');
 const { forgetLegacyAccount } = require('./migrations/001-season-model');
 
-const PLAYER = 'SELECT id, name, auth_id, email, is_admin, is_vip, member, invitation_id FROM players';
+const { COLORS } = require('./profile');
+
+const PLAYER = 'SELECT id, name, auth_id, email, is_admin, is_vip, member, invitation_id, own_name, color, number FROM players';
+const NAME_LENGTH = { least: 2, most: 24 };
 /** Free hosting has a monthly data limit, and reaching it would stop the app for the players too. */
 const WATCHER_LIMIT = 100;
+
+/** Some Google accounts write a name in capitals. A name somebody chose here stays as it is. */
+const tidy = name => name.split(' ').map(part => (part.length > 1 && part === part.toUpperCase() ? part[0] + part.slice(1).toLowerCase() : part)).join(' ');
+
+/** For comparing names: without accents, spaces, signs and capital letters. */
+const lookAlike = name => normalizeName(name).replace(/[^\p{L}\p{N}]/gu, '');
 
 /** People may share a name. Wherever that happens, show the player number too. */
 function withDistinctName(row, _index, rows) {
@@ -44,11 +53,12 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
      * A new person can only watch until the invitation is redeemed. `invited` only means that there is always room to come in.
      */
     async function signIn({ authId, name, email, invited = false, member = false }) {
-        const label = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Player';
+        const label = tidy(String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80)) || 'Player';
         const known = await byAuthId(authId);
         if (known) {
-            await db.run('UPDATE players SET name = ?, email = ? WHERE id = ?', [label, email || null, known.id]);
-            return { player: { ...known, name: label } };
+            const kept = known.own_name ? known.name : label; // a name the player chose is not replaced by Google's
+            await db.run('UPDATE players SET name = ?, email = ? WHERE id = ?', [kept, email || null, known.id]);
+            return { player: { ...known, name: kept } };
         }
         const request = await db.get('SELECT status FROM link_requests WHERE auth_id = ?', [authId]);
         if (request?.status === 'pending') return { pending: true };
@@ -116,7 +126,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
                 const history = await tx.get(`SELECT 1 AS yes WHERE EXISTS (SELECT 1 FROM entrants WHERE player_id = ?) OR EXISTS (SELECT 1 FROM score_entries WHERE player_id = ?)
                                               OR EXISTS (SELECT 1 FROM seasons WHERE winner_id = ?)`, [player.id, player.id, player.id]);
                 if (history) {
-                    await tx.run('UPDATE players SET auth_id = NULL, email = NULL, invitation_id = NULL, former = 1 WHERE id = ?', [player.id]);
+                    await tx.run('UPDATE players SET auth_id = NULL, email = NULL, invitation_id = NULL, color = NULL, number = NULL, former = 1 WHERE id = ?', [player.id]);
                     return true;
                 }
                 for (const table of ['predictions', 'prediction_log', 'season_picks']) await tx.run(`DELETE FROM ${table} WHERE player_id = ?`, [player.id]);
@@ -125,6 +135,35 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
             });
             known.delete(player.auth_id);
             return { name: player.name, kept, authId: player.auth_id, invitationId: player.invitation_id };
+        },
+
+        /** What players choose for themselves: the name the league sees, and the colour and number of their badge. */
+        async saveProfile(id, { name, color, number } = {}) {
+            const player = await requireById(id);
+            const wanted = String(name ?? '').normalize('NFC').replace(/[\p{C}\s]+/gu, ' ').trim();
+            const renamed = wanted !== player.name;
+            if (renamed) {
+                if ([...wanted].length < NAME_LENGTH.least || [...wanted].length > NAME_LENGTH.most || !/[\p{L}\p{N}]/u.test(wanted)) {
+                    throw new AppError(400, 'INVALID_NAME', `A name has ${NAME_LENGTH.least} to ${NAME_LENGTH.most} letters.`);
+                }
+                // Nobody can pass as somebody else, also not as somebody from an earlier season.
+                const others = await db.all('SELECT name FROM players WHERE id <> ?', [player.id]);
+                if (others.some(other => lookAlike(other.name) === lookAlike(wanted))) throw new AppError(409, 'NAME_TAKEN', 'Somebody in the league has that name already.');
+            }
+            const badge = color || null;
+            if (badge && !COLORS.includes(badge)) throw new AppError(400, 'INVALID_COLOR', 'Choose one of the colours.');
+            const digits = number === null || number === undefined || number === '' ? null : Number(number);
+            if (digits !== null && (!Number.isInteger(digits) || digits < 1 || digits > 99)) throw new AppError(400, 'INVALID_NUMBER', 'A number is between 1 and 99.');
+            const holder = digits === null ? null : await db.get('SELECT name FROM players WHERE number = ? AND id <> ?', [digits, player.id]);
+            const taken = new AppError(409, 'NUMBER_TAKEN', `Number ${digits} belongs to ${holder?.name || 'somebody else'}.`);
+            if (holder) throw taken;
+            try {
+                await db.run('UPDATE players SET name = ?, own_name = ?, color = ?, number = ? WHERE id = ?', [wanted, renamed || player.own_name ? 1 : 0, badge, digits, player.id]);
+            } catch (error) {
+                if (/UNIQUE/i.test(error.message)) throw taken; // two people chose it at the same moment
+                throw error;
+            }
+            return { name: wanted, color: badge, number: digits };
         },
 
         makeAdmin: id => db.run('UPDATE players SET is_admin = 1 WHERE id = ?', [id]),
@@ -204,4 +243,4 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
     };
 }
 
-module.exports = { createPlayers, withDistinctName };
+module.exports = { createPlayers, withDistinctName, tidy };

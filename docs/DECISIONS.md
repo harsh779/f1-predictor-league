@@ -166,3 +166,15 @@ After changing data by hand, for example with `scripts/restore-backup.js`, resta
 ## 2026-12-23: Speed limits as tests
 
 `test/web/browser.test.js`, "speed limits": opening asks for everything once and writes nothing, other tabs are there without waiting on the first visit, nothing on the page moves by itself, and coming back keeps the place. `test/server/platform.test.js` counts trips to the database: none to open the app again, one to save or submit. They count instead of measuring time where possible, so a slow test machine does not matter.
+
+## 2026-12-23: Player profiles
+
+**A profile is about the player, not a new way through the app.** Predict, Live and Standings stay one tap away. The name at the top opens the profile, which also holds the settings.
+
+**Everything on a profile comes from scored races** (`src/profile.js`). Open picks and champion picks before their lock are never part of it. A corrected result corrects the profile and its badges, because nothing extra is stored.
+
+**Badges were tuned with pretend seasons.** The pretend players score like the real ones of 2026, about 10 to 28 points below zero per race. Over twelve seasons, between a quarter and nearly all of the players earned each badge.
+
+**A chosen name must not look like anybody else's,** also not like somebody's from an earlier season, and is no longer replaced by Google's at the next sign-in. A number is unique, enforced by the database. Rejected: photos, because they need storage and somebody who checks them.
+
+**Every number is tested twice.** `test/server/profile.test.js` counts all profiles again after each of the 24 races, in a different way and from the stored rows.

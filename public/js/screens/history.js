@@ -1,9 +1,9 @@
 import { h } from '../dom.js';
 import { getSaved } from '../api.js';
-import { plural, properName } from '../format.js';
+import { plural } from '../format.js';
 import { emptyState, linkButton, load, pageHead } from '../ui.js';
 
-const summary = s => (s.winners?.length > 1 ? `Shared by ${new Intl.ListFormat('en').format(s.winners.map(name => properName(name)))}` : s.winner ? `Won by ${properName(s.winner.name ?? s.winner)}` : s.status === 'closed' ? 'Complete' : 'In progress');
+const summary = s => (s.winners?.length > 1 ? `Shared by ${new Intl.ListFormat('en').format(s.winners.map(name => name))}` : s.winner ? `Won by ${s.winner.name ?? s.winner}` : s.status === 'closed' ? 'Complete' : 'In progress');
 
 export default {
   title: 'Past seasons',

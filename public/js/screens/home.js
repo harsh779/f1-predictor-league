@@ -1,9 +1,10 @@
 import { h } from '../dom.js';
 import { getSaved } from '../api.js';
 import { askForPicks, leaderboardPath, myPicks, nextRace, progressPath, state } from '../state.js';
-import { dateRange, dateTime, plural, properName, sessionList, shortDate, shortRace, signed, zone } from '../format.js';
+import { dateRange, dateTime, plural, sessionList, shortDate, shortRace, signed, zone } from '../format.js';
 import { band, card, countdownView, emptyState, linkButton, load, movement, shared } from '../ui.js';
 import { seasonStory } from '../progress.js';
+import { playerLink } from '../badge.js';
 import { pushOffer } from '../push.js';
 import { filledCount, requiredFields } from './predict.js';
 
@@ -92,7 +93,7 @@ function raceHero(r, { submitted, draft, unknown } = {}, signal, redraw) {
 // bonuses are added then and can change the order.
 function seasonHero(r, rows = [], closed) {
   const table = ranked(rows);
-  const names = place => new Intl.ListFormat('en').format(table.filter(x => x.place === place).map(x => properName(x.name)));
+  const names = place => new Intl.ListFormat('en').format(table.filter(x => x.place === place).map(x => x.name));
   const first = names(1);
   const shared = table.filter(x => x.place === 1).length > 1;
   const title = !first ? 'That is the season done'
@@ -121,7 +122,7 @@ function leaderList({ rows, story }) {
   const mine = all.find(r => r.player_id === state.me.id);
   if (mine && !top.includes(mine)) top.push(mine);
   return [h('ol', { class: 'leaders' }, top.map(r => h('li', { class: r === mine && 'is-me' },
-    h('span', { class: ['place', `place-${r.place}`] }, r.place), h('span', { class: 'grow' }, properName(r.name), r === mine && h('small', {}, ' You')), movement(story.moved(r.player_id)),
+    h('span', { class: ['place', `place-${r.place}`] }, r.place), h('span', { class: 'grow' }, playerLink(r), r === mine && h('small', {}, ' You')), movement(story.moved(r.player_id)),
     h('b', { class: 'num' }, r.isNew ? 'New' : signed(r.total_score))))), h('a', { class: 'more-link', href: '#/standings' }, 'Full standings')];
 }
 

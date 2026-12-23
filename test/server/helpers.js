@@ -119,7 +119,7 @@ async function startApp({ season = 2026, now = Date.UTC(season, 2, 1), calendar 
         if (dir) fs.rmSync(dir, { recursive: true, force: true });
     }
     return {
-        world, db, services, call, addPlayer, stop,
+        base, world, db, services, call, addPlayer, stop,
         get: (target, options) => call('GET', target, options), /** Picks of somebody who has not confirmed yet are sent again after confirming, unless `strict`. */
         async post(target, body, options) {
             const send = () => call('POST', target, { ...options, body: body ?? {} });

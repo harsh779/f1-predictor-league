@@ -9,13 +9,13 @@ const SHELL = [
   '/fonts/bricolage-latin.woff2', '/fonts/bricolage-latin-ext.woff2',
   '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
   '/icons/icon-maskable-512.png', '/icons/apple-touch-180.png', '/icons/badge-96.png',
-  '/js/mode.js', '/js/app.js', '/js/api.js', '/js/dom.js', '/js/theme.js', '/js/progress.js', '/js/share.js', '/js/state.js', '/js/format.js',
+  '/js/mode.js', '/js/app.js', '/js/api.js', '/js/dom.js', '/js/theme.js', '/js/badge.js', '/js/settings.js', '/js/progress.js', '/js/share.js', '/js/state.js', '/js/format.js',
   '/js/toast.js', '/js/dialog.js', '/js/ui.js', '/js/pwa.js',
   '/js/push.js', '/js/score.js', '/js/driver.js', '/js/picker.js', '/js/telemetry.js', '/js/results.js',
   '/js/screens/home.js', '/js/screens/predict.js', '/js/screens/picks.js',
   '/js/screens/live.js', '/js/screens/standings.js', '/js/screens/calendar.js',
   '/js/screens/grid.js', '/js/screens/rules.js', '/js/screens/history.js',
-  '/js/screens/more.js', '/js/screens/join.js', '/js/screens/admin.js', '/js/screens/auth.js'
+  '/js/screens/more.js', '/js/screens/profile.js', '/js/screens/join.js', '/js/screens/admin.js', '/js/screens/auth.js'
 ];
 
 self.addEventListener('install', event => {

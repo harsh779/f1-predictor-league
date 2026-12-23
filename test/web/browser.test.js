@@ -273,7 +273,7 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
   });
 
   await t.test('light or dark can be chosen, stays after a restart and signing out, and Automatic follows the device', async () => {
-    const page = await open('#/more');
+    const page = await open('#/profile/settings');
     const mode = () => page.evaluate(() => [document.documentElement.dataset.mode, getComputedStyle(document.body).backgroundColor === 'rgb(255, 255, 255)' ? 'light' : 'dark']);
     const both = async (name, step) => { await step?.(); await page.waitForFunction(m => document.documentElement.dataset.mode === m, name); assert.deepEqual(await mode(), [name, name]); };
     assert.equal(await page.getByRole('radio', { name: 'Automatic' }).isChecked(), true);
@@ -283,10 +283,10 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.reload(); await ready(page);
     await both('dark'); assert.equal(await page.getByRole('radio', { name: 'Dark' }).isChecked(), true);
     await page.goto(`${BASE}/privacy.html`); await both('dark');
-    await page.goto(`${BASE}/#/more`); await ready(page);
-    await page.getByRole('button', { name: /^Sign out/ }).click();
+    await page.goto(`${BASE}/#/profile/settings`); await ready(page);
+    await page.getByRole('button', { name: 'Sign out' }).click();
     await page.locator('.auth').waitFor(); await both('dark');
-    mock.state.signedIn = true; await page.goto(`${BASE}/?again#/more`); await ready(page);
+    mock.state.signedIn = true; await page.goto(`${BASE}/?again#/profile/settings`); await ready(page);
     await both('light', () => page.getByText('Light', { exact: true }).click());
     await page.emulateMedia({ colorScheme: 'dark' }); await page.waitForTimeout(100); await both('light');
     await both('dark', () => page.getByText('Automatic', { exact: true }).click());
@@ -670,11 +670,11 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     assert.equal(await page.locator('.offer').count(), 0);
     assert.equal(await page.evaluate(() => window.pushKeyLength), 65);
     assert.equal(sent('/api/push/subscribe'), 1);
-    await go(page, 'more');
+    await go(page, 'profile/settings');
     await page.getByRole('button', { name: 'Send a test' }).click();
     await page.getByText('Sent. It should appear').waitFor();
     await shot(page, 'more-390');
-    await page.reload(); await page.waitForSelector('.screen-more');
+    await page.reload(); await page.waitForSelector('.screen-profile');
     await page.getByRole('button', { name: 'Turn off' }).waitFor();
     assert.equal(sent('/api/push/subscribe'), 2, 'the address is refreshed at every start');
     await page.getByRole('button', { name: 'Turn off' }).click();
@@ -696,7 +696,7 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.getByRole('button', { name: 'Not now' }).click();
     await page.reload(); await ready(page); await page.waitForTimeout(300);
     assert.equal(await page.locator('.offer').count(), 0);
-    await go(page, 'more');
+    await go(page, 'profile/settings');
     assert.match(await text(page), /only in the installed app/);
     await page.context().close();
   });
@@ -867,14 +867,14 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
 
   for (const [country, colorScheme] of [['bh', 'light'], ['bh', 'dark'], ['be', 'light'], ['be', 'dark'], ['us', 'dark'], ['az', 'light']]) {
     await t.test(`all text can be read: ${country}, ${colorScheme}`, async () => {
-      for (const [id, scenario] of [['home', 'open'], ['predict', 'open'], ['predict', 'locked'], ['live', 'live'], ['standings', 'open'], ['calendar', 'open'], ['more', 'open'], ['admin', 'open']]) {
+      for (const [id, scenario] of [['home', 'open'], ['predict', 'open'], ['predict', 'locked'], ['live', 'live'], ['standings', 'open'], ['calendar', 'open'], ['more', 'open'], ['profile', 'open'], ['profile/badges', 'open'], ['profile/settings', 'open'], ['profile/5', 'open'], ['admin', 'open']]) {
         const page = await open(`#/${id}`, { scenario, country, predictions: scenario === 'open' ? null : pickAll }, { colorScheme });
         await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--race'));
         await page.waitForTimeout(150);
         const faint = await page.evaluate(() => {
           const rgba = value => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = value; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data]; };
           const light = c => c.slice(0, 3).map(v => v / 255).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
-          const ground = el => { for (let e = el; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (rgba(c)[3] === 255) return rgba(c); } return rgba(getComputedStyle(document.body).backgroundColor); };
+          const ground = el => { for (let e = el; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (getComputedStyle(e).display !== 'contents' && rgba(c)[3] === 255) return rgba(c); } return rgba(getComputedStyle(document.body).backgroundColor); };
           return [...document.querySelectorAll('body *')].filter(e => e.offsetParent && !e.closest('svg, :disabled') && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())).map(e => {
             const style = getComputedStyle(e); const [a, b] = [light(rgba(style.color)), light(ground(e))].sort((x, y) => y - x);
             return { text: e.textContent.trim().slice(0, 30), ratio: (a + 0.05) / (b + 0.05), least: Number.parseFloat(style.fontSize) >= 24 ? 3 : 4.5 };
@@ -888,7 +888,7 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
 
   for (const width of [390, 768, 1440]) {
     await t.test(`every screen is clean at ${width}px`, async () => {
-      const cases = [['home', 'open'], ['home', 'locked'], ['home', 'complete'], ['predict', 'open'], ['predict', 'locked'], ['predict', 'complete'], ['picks', 'open'], ['picks', 'locked'], ['live', 'live'], ['live', 'open'], ['standings', 'open'], ['standings/drivers', 'open'], ['standings/constructors', 'open'], ['calendar', 'open'], ['grid', 'open'], ['rules', 'open'], ['history', 'open'], ['more', 'open'], ['admin', 'open']];
+      const cases = [['home', 'open'], ['home', 'locked'], ['home', 'complete'], ['predict', 'open'], ['predict', 'locked'], ['predict', 'complete'], ['picks', 'open'], ['picks', 'locked'], ['live', 'live'], ['live', 'open'], ['standings', 'open'], ['standings/drivers', 'open'], ['standings/constructors', 'open'], ['calendar', 'open'], ['grid', 'open'], ['rules', 'open'], ['history', 'open'], ['more', 'open'], ['profile', 'open'], ['profile/badges', 'open'], ['profile/settings', 'open'], ['profile/5', 'open'], ['admin', 'open']];
       for (const [id, scenario] of cases) {
         const page = await open(`#/${id}`, { scenario, predictions: scenario === 'locked' ? pickAll : null }, { width });
         assert.deepEqual(page.problems, [], `${id} ${scenario}`);

@@ -173,7 +173,30 @@ progress::-webkit-progress-bar { background: var(--line); } progress::-webkit-pr
   .hero > .hero-action:has(.countdown) { grid-template-columns: max-content max-content; column-gap: 72px; } .hero-action:has(.countdown) > * { grid-column: 1; } .hero-action:has(.countdown) > .btn { grid-area: 2 / 2; align-self: center; } .hero-action:has(.countdown) > .pick-status { grid-area: 3 / 2; }
 }
 :root[data-mode=dark] .tabbar a[aria-current] { color: var(--text); }
-.appearance { margin: 0 0 var(--gap); border: 0; min-width: 0; } .appearance legend { float: left; width: 100%; margin-bottom: 12px; padding: 0; font-size: 1.15rem; font-weight: 700; } .appearance .fine { margin-top: 10px; }
+.appearance { margin: 0; border: 0; min-width: 0; } .appearance legend { float: left; width: 100%; margin-bottom: 12px; padding: 0; font-size: 1.15rem; font-weight: 700; } .appearance .fine { margin-top: 10px; }
 .choices { clear: both; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; max-width: 460px; padding: 4px; border-radius: 26px; background: var(--surface-2); }
 .choices label { position: relative; display: grid; place-items: center; min-height: 44px; border-radius: 22px; color: var(--muted); font-weight: 600; cursor: pointer; } .choices input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .choices label:has(:checked) { background: var(--btn); color: var(--btn-ink); } .choices label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* Players */
+.player-badge { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--badge, var(--muted)); color: var(--badge-ink, var(--bg)); font-size: .78rem; font-weight: 800; line-height: 1; letter-spacing: -.02em; }
+.player-badge.is-large { width: 76px; height: 76px; font-size: 2.1rem; }
+.player-link { display: inline-flex; align-items: center; gap: 9px; color: inherit; text-decoration: none; overflow-wrap: anywhere; } a.player-link:hover span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+.account { display: flex; align-items: center; gap: 8px; } .account span:last-child { overflow: hidden; text-overflow: ellipsis; } .account .player-badge { border: 1.5px solid var(--race-ink); }
+.profile-head { display: flex; align-items: center; gap: 18px; margin-bottom: 18px; } .profile-head h1 { overflow-wrap: anywhere; }
+.profile { display: grid; gap: var(--gap); } .profile > * { min-width: 0; }
+.places-chart { display: block; width: 100%; max-width: 620px; height: auto; } .places-chart path { fill: none; stroke: var(--line-strong); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; } .places-chart circle { fill: var(--line-strong); }
+.places-chart .is-me path { stroke: var(--accent); stroke-width: 4; } .places-chart .is-me circle { fill: var(--accent); } .places-chart .grid { stroke: var(--line); stroke-width: 1; } .places-chart .axis { font: 500 12px var(--font); fill: var(--muted); text-anchor: middle; } .places-chart .axis.end { text-anchor: end; }
+.strengths { display: grid; gap: 14px; margin-bottom: 14px; } .strengths li { display: grid; grid-template-columns: minmax(0, 1fr) 52px; align-items: center; gap: 4px 12px; } .strengths li > div { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; } .strengths b { text-align: right; }
+.share { height: 10px; border-radius: 5px; background: linear-gradient(var(--accent) 0 0) 0 / var(--share) 100% no-repeat var(--line); }
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px 24px; } .badges li { display: flex; gap: 14px; align-items: flex-start; } .badges small, .badges strong { display: block; line-height: 1.4; }
+.badge-sign { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; border: 2px solid var(--line-strong); color: var(--muted); font-weight: 800; } .is-earned .badge-sign { background: var(--race); border-color: var(--race); color: var(--race-ink); }
+.duel-bar { display: flex; gap: 3px; margin-bottom: 16px; } .duel-bar span { flex: var(--share) 1 0; min-width: 32px; padding: 6px 0; text-align: center; font-weight: 800; border-radius: 8px; background: var(--surface-2); } .duel-bar .mine { background: var(--btn); color: var(--btn-ink); } .duel-bar .theirs { background: var(--line); }
+.table-duel th[scope=row] { font-weight: 500; color: var(--muted); } .table-duel .is-better { font-weight: 800; } .duel-body { display: grid; gap: 20px; } .duel-body > * { min-width: 0; }
+.duel-key { display: flex; gap: 20px; } .duel-key span::before { content: ''; display: inline-block; width: 18px; height: 4px; margin: 0 7px 4px 0; border-radius: 2px; background: var(--line-strong); } .duel-key .mine::before { background: var(--accent); }
+.rivals { display: flex; flex-wrap: wrap; gap: 10px; } .rivals a { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 6px 16px 6px 8px; border-radius: 24px; background: var(--bg); color: var(--text); font-weight: 600; text-decoration: none; }
+.edit-preview { display: flex; align-items: center; gap: 16px; font-size: 1.3rem; overflow-wrap: anywhere; }
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; border: 0; } .swatches legend { margin-bottom: 8px; font-weight: 600; } .swatch { position: relative; width: 44px; height: 44px; border-radius: 50%; background: var(--badge, var(--line-strong)); cursor: pointer; } .swatch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.swatch:has(:checked) { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--text); } .swatch:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 7px; }
+@media (min-width: 900px) { .profile { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } .profile > :is(.duel, .state, .is-wide) { grid-column: 1 / -1; } .duel-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 40px; } }
+.card div > .muted + .button-row { margin-top: 14px; } .card .btn .icon { margin-right: 8px; }

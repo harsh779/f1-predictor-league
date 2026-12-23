@@ -15,6 +15,8 @@ const driverNumber = req => {
     return req.params.number;
 };
 
+const { COLORS } = require('../profile');
+
 module.exports = function publicRoutes({ health, invites, requireSession, requirePlayer, requireMember, config, api, calendar, league, live, streamLimiter, heavyLimiter, now = Date.now }) {
     const router = Router();
     const relay = (path, options) => async (_req, res) => res.json((await api.read(path, options)).value);
@@ -31,7 +33,7 @@ module.exports = function publicRoutes({ health, invites, requireSession, requir
         const status = await league.overview().then(overview => overview.status, () => null);
         res.json({
             version: config.version, season: config.season, seasonStatus: status, teams: config.seasonData.teams,
-            rules: RULES, devLogin: config.devLogin
+            rules: RULES, playerColors: COLORS, devLogin: config.devLogin
         });
     });
 
@@ -60,6 +62,7 @@ module.exports = function publicRoutes({ health, invites, requireSession, requir
     router.get('/seasons', requirePlayer, requireMember, async (_req, res) => res.json(await league.seasons()));
     router.get('/season-leaderboard', requirePlayer, requireMember, async (req, res) => res.json(await league.publicStandings(seasonParam(req, config.season))));
     router.get('/season-progress', requirePlayer, requireMember, async (req, res) => res.json(await league.progress(seasonParam(req, config.season))));
+    router.get('/players/:id/profile', requirePlayer, requireMember, async (req, res) => res.json(await league.profile(req.params.id, seasonParam(req, config.season))));
     router.get('/players/:id/scores/:slug', requirePlayer, requireMember, async (req, res) => res.json(await league.explain(req.params.id, req.params.slug, seasonParam(req, config.season))));
     router.get('/players/:id/scores', requirePlayer, requireMember, async (req, res) => res.json(await league.scoresOf(req.params.id, seasonParam(req, config.season))));
 
