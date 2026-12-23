@@ -178,3 +178,13 @@ After changing data by hand, for example with `scripts/restore-backup.js`, resta
 **A chosen name must not look like anybody else's,** also not like somebody's from an earlier season, and is no longer replaced by Google's at the next sign-in. A number is unique, enforced by the database. Rejected: photos, because they need storage and somebody who checks them.
 
 **Every number is tested twice.** `test/server/profile.test.js` counts all profiles again after each of the 24 races, in a different way and from the stored rows.
+
+## 2026-12-23: Attacks as tests
+
+`test/stress` attacks the app instead of checking it: a second calculator against thousands of random races, every request in every role with wrong content, long random sequences of a whole league's actions, a crowd at the lock, a backup restored into an empty database, and somebody who taps everything while the network fails (`monkey.test.js`, needs Chrome). `SEED=1-200` runs more. A failure prints its seed, and the seed repeats it.
+
+**The sequences compare remembered answers with the database after every step.** This is the safety net for `db.cached`. It was tested by breaking the memory on purpose.
+
+**A device never stores a whole set of picks as unsent work.** Rejected after a review on the same day: with two devices, an old set could replace newer picks.
+
+**Only members choose a name, colour and number.** The answers about taken names and numbers name members.

@@ -32,6 +32,17 @@ session that introduced the practice and back-fills that day's commits.
 - The page before signing in explains the game, so that Google can show the name of the app at sign-in.
 - Admin can remove a player. Past seasons keep the name, everything personal is deleted.
 
+### Fixed
+- An old copy of picks on one device can no longer replace newer picks from another. A device keeps only what was changed on it and lays that over the newest picks of the server.
+- Champion picks made on a slow line are saved, also when the screen is left at once.
+- Picks can be made with full storage, and the app opens when a browser forbids storage.
+- A damaged link opens a normal screen instead of an empty one.
+- Nothing sticks out on very small phones, with long names or with very large text.
+- Somebody who only watches cannot find out names of the league by asking for numbers.
+- Merging two records of a person keeps the name, colour and number they chose.
+- A corrected score counts from the race it was made after and does not change the places of earlier races.
+- Wrong ids in a request get a clear answer.
+
 ### Changed
 - Faster: the app and its screens show what the device has at once and refresh in the background. Predict does too, and saves or submits only after the server has answered.
 - Predict no longer moves while it opens, or after a choice.

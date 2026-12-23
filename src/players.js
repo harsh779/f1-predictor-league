@@ -1,5 +1,6 @@
 'use strict';
 
+const { idOf } = require('./ids');
 const { AppError } = require('./errors');
 const { normalizeName } = require('./rules');
 const { forgetLegacyAccount } = require('./migrations/001-season-model');
@@ -28,7 +29,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
     const byAuthId = authId => (authId ? db.get(`${PLAYER} WHERE auth_id = ?`, [authId]) : null);
     /** Who is asking, for every request of a signed-in person. */
     const bySession = authId => (authId ? db.cached.get(`${PLAYER} WHERE auth_id = ?`, [authId]) : null);
-    const byId = id => db.get(`${PLAYER} WHERE id = ?`, [Number(id) || 0]);
+    const byId = id => db.get(`${PLAYER} WHERE id = ?`, [idOf(id)]);
     const known = new Map(); // signed-in account → checked until
     const isAdmin = player => Boolean(player.is_admin) || config.adminAuthIds.has(player.auth_id);
 
@@ -83,7 +84,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
                                     WHERE r.status = 'pending' ORDER BY r.id`),
 
         decideLink: (id, approve) => db.transaction(async tx => {
-            const request = await tx.get("SELECT * FROM link_requests WHERE id = ? AND status = 'pending'", [Number(id) || 0]);
+            const request = await tx.get("SELECT * FROM link_requests WHERE id = ? AND status = 'pending'", [idOf(id)]);
             if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'That request was already handled.');
             if (approve) {
                 const { rowsAffected } = await tx.run('UPDATE players SET auth_id = ?, email = ?, member = 1 WHERE id = ? AND auth_id IS NULL',
@@ -140,7 +141,8 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
         /** What players choose for themselves: the name the league sees, and the colour and number of their badge. */
         async saveProfile(id, { name, color, number } = {}) {
             const player = await requireById(id);
-            const wanted = String(name ?? '').normalize('NFC').replace(/[\p{C}\s]+/gu, ' ').trim();
+            // A name that was not touched stays exactly as it is, also when it would not be allowed today.
+            const wanted = name === player.name ? name : String(name ?? '').normalize('NFC').replace(/[\p{C}\s]+/gu, ' ').trim();
             const renamed = wanted !== player.name;
             if (renamed) {
                 if ([...wanted].length < NAME_LENGTH.least || [...wanted].length > NAME_LENGTH.most || !/[\p{L}\p{N}]/u.test(wanted)) {
@@ -169,8 +171,8 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
         makeAdmin: id => db.run('UPDATE players SET is_admin = 1 WHERE id = ?', [id]),
 
         async setVip(id, vip) {
-            await requireById(id);
-            await db.run('UPDATE players SET is_vip = ? WHERE id = ?', [vip ? 1 : 0, id]);
+            const player = await requireById(id);
+            await db.run('UPDATE players SET is_vip = ? WHERE id = ?', [vip ? 1 : 0, player.id]);
         },
 
         /** Find the player of every imported submission, adding unlinked players for new names. */
@@ -182,7 +184,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
             const added = new Map();
             const wanted = submissions.map(submission => {
                 if (submission.player_id) {
-                    const id = Number(submission.player_id);
+                    const id = idOf(submission.player_id);
                     if (!ids.has(id)) throw new AppError(400, 'INVALID_IMPORT', `No player has id ${submission.player_id}.`);
                     return { id };
                 }
@@ -203,8 +205,8 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
 
         /** Move everything from a duplicate onto the real player, then remove the duplicate. */
         merge: (sourceId, targetId) => db.transaction(async tx => {
-            const [source, target] = [Number(sourceId), Number(targetId)];
-            const found = await tx.all('SELECT id, auth_id, member, invitation_id FROM players WHERE id IN (?, ?)', [source, target]);
+            const [source, target] = [idOf(sourceId), idOf(targetId)];
+            const found = await tx.all('SELECT id, name, own_name, color, number, auth_id, member, invitation_id FROM players WHERE id IN (?, ?)', [source, target]);
             if (source === target || found.length !== 2) throw new AppError(400, 'INVALID_MERGE', 'Choose two different existing players.');
             const clash = await tx.get(`SELECT a.race_name FROM score_entries a JOIN score_entries b
                                         ON a.season = b.season AND a.race_slug = b.race_slug
@@ -236,7 +238,11 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
             const sourceAuth = found.find(player => player.id === source).auth_id;
             await tx.run('DELETE FROM players WHERE id = ?', [source]);
             if (found.some(player => player.member)) await tx.run('UPDATE players SET member = 1 WHERE id = ?', [target]);
-            const from = found.find(player => player.id === source).invitation_id;
+            // What the person chose for themselves comes along, unless the kept player has a choice of their own.
+            const [gone, kept] = [source, target].map(id => found.find(player => player.id === id));
+            await tx.run('UPDATE players SET color = COALESCE(color, ?), number = COALESCE(number, ?) WHERE id = ?', [gone.color, gone.number, target]);
+            if (gone.own_name && !kept.own_name) await tx.run('UPDATE players SET name = ?, own_name = 1 WHERE id = ?', [gone.name, target]);
+            const from = gone.invitation_id;
             if (from) await tx.run('UPDATE players SET invitation_id = COALESCE(invitation_id, ?) WHERE id = ?', [from, target]);
             if (sourceAuth) await tx.run('UPDATE players SET auth_id = ? WHERE id = ? AND auth_id IS NULL', [sourceAuth, target]);
         })

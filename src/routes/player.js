@@ -18,7 +18,7 @@ module.exports = function playerRoutes({ config, league, players, invites, push,
         if (!req.player.member) await invites.redeem(req.body?.code, await players.byId(req.player.id));
         res.json({ success: true });
     });
-    router.post('/api/profile', requirePlayer, writeLimiter, async (req, res) => {
+    router.post('/api/profile', member, writeLimiter, async (req, res) => {
         res.json({ success: true, ...await players.saveProfile(req.player.id, req.body) });
     });
     router.post('/api/play', member, writeLimiter, async (req, res) => {

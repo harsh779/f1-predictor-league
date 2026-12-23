@@ -177,8 +177,8 @@ test('the season progress adds up to the table, and only members see it', async 
     await add(bob, 2, 'new_joiner', -23); await add(bob, 2, 'prediction', -4, 2); await add(bob, null, 'driver_champion', 50);
     const { json } = await app.get('/api/season-progress', { as: ann });
     assert.deepEqual(json.rounds.map(r => [r.round, r.slug, r.name]), [[1, 'race-1', 'Race 1'], [2, 'race-2', 'Race 2']]);
-    assert.deepEqual(json.players[ann.id], { scores: [-10, -8], exact: [3, 1], races: [-10, -8], extra: 0 });
-    assert.deepEqual(json.players[bob.id], { scores: [null, -27], exact: [0, 2], races: [null, -4], extra: 50 });
+    assert.deepEqual(json.players[ann.id], { scores: [-10, -8], exact: [3, 1], races: [-10, -8], adjusted: [0, 0], extra: 0 });
+    assert.deepEqual(json.players[bob.id], { scores: [null, -27], exact: [0, 2], races: [null, -4], adjusted: [0, 0], extra: 50 });
     for (const player of [ann, bob]) assert.equal(json.players[player.id].scores.reduce((a, b) => a + b, 0) + json.players[player.id].extra, await app.total(player));
     assert.equal((await app.get('/api/season-progress', { anonymous: true })).status, 401);
 });

@@ -22,7 +22,7 @@
 .text-btn:hover { color: var(--accent); text-decoration-color: currentColor; }
 .more-link { display: inline-block; margin-top: 12px; font-weight: 600; }
 
-.segments { display: inline-flex; max-width: 100%; padding: 3px; border-radius: 24px; background: var(--surface-2); margin-bottom: 6px; }
+.segments { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 3px; border-radius: 24px; background: var(--surface-2); margin-bottom: 6px; }
 .segments a { padding: 7px 16px; border-radius: 20px; color: var(--muted); font-weight: 600; text-decoration: none; white-space: nowrap; }
 .segments a[aria-current] { background: var(--btn); color: var(--btn-ink); }
 

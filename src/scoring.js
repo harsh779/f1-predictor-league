@@ -258,7 +258,9 @@ function createScoring({ db, calendar, results, league, discord, push, season, n
             await db.transaction(async tx => {
                 await requireOpenSeason(tx);
                 await tx.run('INSERT INTO entrants (season, player_id, joined_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', [season, playerId, timestamp()]);
-                await tx.run("INSERT INTO score_entries (season, player_id, kind, score, note, created_at) VALUES (?, ?, 'adjustment', ?, ?, ?)", [season, playerId, value, note, timestamp()]);
+                // It counts from the latest scored race on, so that the places of earlier races stay as they were.
+                await tx.run(`INSERT INTO score_entries (season, player_id, kind, round, score, note, created_at)
+                              SELECT ?, ?, 'adjustment', (SELECT MAX(round) FROM score_entries WHERE season = ? AND race_slug IS NOT NULL), ?, ?, ?`, [season, playerId, season, value, note, timestamp()]);
             });
             onChange('adjustment');
         },

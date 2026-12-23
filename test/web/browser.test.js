@@ -272,6 +272,54 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.context().close();
   });
 
+  await t.test('an old copy on one device never replaces newer picks from another', async () => {
+    const page = await open('#/predict', { predictions: { ...pickAll } });
+    await go(page, 'home');
+    // The laptop submits other picks. The phone still shows the old ones while it waits, one is changed, and the screen is left.
+    const newer = { ...pickAll, p1: 'Lewis Hamilton', p2: 'Oscar Piastri', p3: 'Lando Norris', w_race_loser: 'Max Verstappen' };
+    mock.state.predictions = { ...newer, submitted_at: new Date().toISOString() };
+    mock.state.slow = 1500;
+    await page.evaluate(() => { location.hash = '#/predict'; }); await page.click('#pick-p10'); await choose(page, 'Carlos Sainz');
+    await page.evaluate(() => { location.hash = '#/rules'; }); await page.waitForTimeout(200);
+    mock.state.slow = 0;
+    await go(page, 'predict'); await page.waitForFunction(() => /Lewis Hamilton/.test(document.querySelector('#pick-p1')?.textContent));
+    assert.match(await page.innerText('#pick-p10'), /Carlos Sainz/);
+    await page.getByRole('button', { name: 'Submit changes' }).click(); await page.getByRole('button', { name: 'Submitted' }).waitFor();
+    assert.deepEqual(Object.fromEntries(Object.keys(newer).map(key => [key, mock.state.predictions[key]])), { ...newer, p10: 'Carlos Sainz' });
+    assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('league:pending')).length), 0);
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
+  await t.test('champion picks made on a slow line are saved, also when the screen is left at once', async () => {
+    const page = await open('#/predict'); await go(page, 'home');
+    mock.state.slow = 1500;
+    await page.evaluate(() => { location.hash = '#/predict'; });
+    await page.click('#pick-season_driver'); await choose(page, 'Lando Norris'); await page.click('#pick-season_constructor'); await choose(page, 'McLaren');
+    assert.match(await page.innerText('.card-champions'), /Saving/); assert.doesNotMatch(await page.innerText('.card-champions'), /Choose both/);
+    await page.evaluate(() => { location.hash = '#/rules'; }); await page.waitForTimeout(200); mock.state.slow = 0;
+    assert.equal(mock.state.seasonPicks.season_driver, undefined);
+    await go(page, 'predict'); await page.getByText('Saved. You can change them until the lock.').waitFor();
+    assert.deepEqual([mock.state.seasonPicks.season_driver, mock.state.seasonPicks.season_constructor], ['Lando Norris', 'McLaren']);
+    await page.context().close();
+  });
+
+  await t.test('with full storage picks still work, and without any storage the app still opens', async () => {
+    const page = await open('#/predict');
+    await page.evaluate(() => { let size = 2 ** 20; while (size > 0) { try { localStorage.setItem(`other-${size}-${Math.random()}`, 'x'.repeat(size)); } catch { size = Math.floor(size / 2); } } });
+    await page.click('#pick-p1'); await choose(page, 'George Russell');
+    assert.match(await page.innerText('#pick-p1'), /George Russell/);
+    await page.getByText(/Draft saved/).waitFor(); assert.equal(mock.state.draft.p1, 'George Russell');
+    assert.deepEqual(page.problems, []); await page.context().close();
+    const blocked = context => context.addInitScript(() => { for (const name of ['localStorage', 'sessionStorage']) Object.defineProperty(window, name, { get() { throw new DOMException('denied', 'SecurityError'); } }); });
+    const signedOut = await open('#/home', { signedIn: false }, { before: blocked });
+    await signedOut.locator('.auth').waitFor(); assert.deepEqual(signedOut.problems, []); await signedOut.context().close();
+    const signedIn = await open('#/predict', { signedIn: true }, { before: blocked });
+    await signedIn.click('#pick-p1'); await choose(signedIn, 'George Russell'); await signedIn.getByText(/Draft saved/).waitFor();
+    for (const id of ['home', 'standings', 'profile', 'profile/settings', 'live', 'more']) await go(signedIn, id);
+    assert.deepEqual(signedIn.problems, []); await signedIn.context().close();
+  });
+
   await t.test('light or dark can be chosen, stays after a restart and signing out, and Automatic follows the device', async () => {
     const page = await open('#/profile/settings');
     const mode = () => page.evaluate(() => [document.documentElement.dataset.mode, getComputedStyle(document.body).backgroundColor === 'rgb(255, 255, 255)' ? 'light' : 'dark']);

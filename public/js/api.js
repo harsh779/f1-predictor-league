@@ -11,6 +11,19 @@ export class ApiError extends Error {
   get offline() { return this.status === 0; }
 }
 
+/** What this device keeps. Storage can be switched off, broken or full, and nothing on a screen may stop because of that. */
+export const device = {
+  read(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
+  write(key, value) {
+    const put = () => localStorage.setItem(key, JSON.stringify(value));
+    try { put(); return true; } catch { /* full, or switched off */ }
+    device.clear(STORE); // copies of answers can be fetched again, so they make room
+    try { put(); return true; } catch { return false; }
+  },
+  drop(key) { try { localStorage.removeItem(key); } catch { /* storage is off */ } },
+  clear(start) { try { Object.keys(localStorage).filter(key => key.startsWith(start)).forEach(key => localStorage.removeItem(key)); } catch { /* storage is off */ } }
+};
+
 export const events = new EventTarget();
 
 // Which answers on the current screen are old copies, and how old.
@@ -90,16 +103,16 @@ export async function getWithAge(path, { saved = false, ...options } = {}) {
 export const getSaved = async (path, options) => (await getWithAge(path, options)).data;
 
 export function remember(path, data) {
-  try { localStorage.setItem(STORE + path, JSON.stringify({ at: Date.now(), data })); } catch { /* storage full */ }
+  device.write(STORE + path, { at: Date.now(), data });
 }
 
 export function readSaved(path) {
-  try { return JSON.parse(localStorage.getItem(STORE + path)); } catch { return null; }
+  return device.read(STORE + path);
 }
 
 /** Clears saved answers. Unsent drafts are kept unless the player signs out on purpose. */
 export function forgetSaved({ drafts = false } = {}) {
-  Object.keys(localStorage).filter(key => key.startsWith(drafts ? 'league:' : STORE)).forEach(key => localStorage.removeItem(key));
+  device.clear(drafts ? 'league:' : STORE);
 }
 
 export async function download(path, fallbackName) {

@@ -1,5 +1,6 @@
 'use strict';
 
+const { idOf } = require('./ids');
 const { AppError } = require('./errors');
 const { withPlaces, cleanPicks, validatePicks, normalizeName, normalizeTeam, RULES } = require('./rules');
 const { raceStart } = require('./calendar');
@@ -174,27 +175,29 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             return open ? rows.map(row => ({ ...row, season_driver: null, season_constructor: null })) : rows;
         },
 
-        /** Everybody's score in every round, for the chart and the profiles. `races` is without the penalty for joining late, `extra` is what belongs to no race, such as champion points. */
+        /** Everybody's score in every round, for the chart and the profiles. `races` is without the penalty for joining late, `adjusted` what an administrator corrected, `extra` what belongs to no race, such as champion points. */
         async progress(forSeason = season) {
-            const rows = await db.cached.all(`SELECT player_id, race_slug AS slug, MAX(round) AS round, MAX(race_name) AS name, SUM(score) AS score, SUM(exact) AS exact,
+            const rows = await db.cached.all(`SELECT player_id, race_slug AS slug, CASE WHEN race_slug IS NULL THEN kind END AS other, MAX(round) AS round, MAX(race_name) AS name, SUM(score) AS score, SUM(exact) AS exact,
                                               SUM(CASE WHEN kind IN ('prediction', 'imported', 'no_submission') THEN score END) AS race
-                                       FROM score_entries WHERE season = ? GROUP BY player_id, race_slug ORDER BY round, race_slug`, [forSeason]);
+                                       FROM score_entries WHERE season = ? GROUP BY player_id, race_slug, other, CASE WHEN race_slug IS NULL THEN round END ORDER BY round, race_slug`, [forSeason]);
             const rounds = [...new Map(rows.filter(row => row.slug).map(row => [row.slug, { round: row.round, slug: row.slug, name: row.name }])).values()];
             const players = {};
             for (const row of rows) {
-                const player = players[row.player_id] ||= { scores: rounds.map(() => null), exact: rounds.map(() => 0), races: rounds.map(() => null), extra: 0 };
+                const player = players[row.player_id] ||= { scores: rounds.map(() => null), exact: rounds.map(() => 0), races: rounds.map(() => null), adjusted: rounds.map(() => 0), extra: 0 };
                 const i = rounds.findIndex(round => round.slug === row.slug);
-                if (i < 0) player.extra += row.score;
+                // An adjustment counts from its round on, champion points at the end.
+                if (i < 0 && row.other === 'adjustment' && rounds.length) player.adjusted[Math.max(0, rounds.findLastIndex(round => round.round <= row.round))] += row.score;
+                else if (i < 0) player.extra += row.score;
                 else { player.scores[i] = row.score; player.exact[i] = row.exact; player.races[i] = row.race; }
             }
             return { rounds, players };
         },
         scoresOf: (playerId, forSeason = season) => db.cached.all(`SELECT kind, round, race_slug, race_name, score, note, exact, detail IS NOT NULL AS explained FROM score_entries
-            WHERE season = ? AND player_id = ? ORDER BY COALESCE(round, 999), id`, [forSeason, Number(playerId) || 0]).then(rows => rows.map(row => ({ ...row, explained: Boolean(row.explained) }))),
+            WHERE season = ? AND player_id = ? ORDER BY COALESCE(round, 999), id`, [forSeason, idOf(playerId)]).then(rows => rows.map(row => ({ ...row, explained: Boolean(row.explained) }))),
 
         /** One player's season for the profile page. Only what was scored counts, so it never tells open picks. */
         async profile(playerId, forSeason = season) {
-            const id = Number(playerId) || 0;
+            const id = idOf(playerId);
             const [player, table, progress, entries, seasons] = await Promise.all([
                 db.cached.get('SELECT id, name, color, number, member, is_admin, auth_id FROM players WHERE id = ?', [id]),
                 this.publicStandings(forSeason), this.progress(forSeason),
@@ -214,7 +217,8 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
                 id, name: row?.name || player.name, color: player.color, number: player.number, season: forSeason, playing: Boolean(row),
                 place: row?.races ? row.place : null, of: raced, total: row?.races ? row.total_score : null,
                 champions: row ? { driver: row.season_driver, constructor: row.season_constructor } : null,
-                rounds: entries.filter(entry => entry.round !== null || entry.race_slug).map(({ kind, round, race_slug: slug, race_name: name, score, exact, detail }) => ({ kind, round, slug, name, score, exact, explained: Boolean(detail) })),
+                chartRounds: progress.rounds.map(item => item.round),
+                rounds: entries.map(({ kind, round, race_slug: slug, race_name: name, score, exact, detail }) => ({ kind, round, slug, name, score, exact, explained: Boolean(detail) })),
                 ...stats, seasons: past.filter(Boolean)
             };
         },
@@ -222,7 +226,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
         /** One scored race of one player, pick by pick. */
         async explain(playerId, slug, forSeason = season) {
             const row = await db.cached.get(`SELECT s.kind, s.round, s.race_name, s.score, s.exact, s.detail, p.name FROM score_entries s JOIN players p ON p.id = s.player_id
-                WHERE s.season = ? AND s.player_id = ? AND s.race_slug = ? AND s.kind IN ('prediction', 'imported', 'no_submission')`, [forSeason, Number(playerId) || 0, String(slug)]);
+                WHERE s.season = ? AND s.player_id = ? AND s.race_slug = ? AND s.kind IN ('prediction', 'imported', 'no_submission')`, [forSeason, idOf(playerId), String(slug)]);
             if (!row) throw new AppError(404, 'NOT_FOUND', 'That race has no score for this player.');
             return { ...row, detail: row.detail ? JSON.parse(row.detail) : null };
         },

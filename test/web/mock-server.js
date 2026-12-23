@@ -34,7 +34,7 @@ const totals = [-12, -18, -18, -31, -40, -44, -52, -61, -70, -95];
 const board = names.map((name, i) => ({ player_id: i + 1, name, total_score: totals[i], races: 3, is_vip: i === 0 ? 1 : 0, season_driver: drivers[i].name, season_constructor: teams[i % 11].name }));
 const seasonRounds = ['australian', 'chinese', 'japanese'].map((slug, i) => ({ round: i + 1, slug, name: `${races[i][0]} Grand Prix` }));
 const firstTwo = [[-9, -2], [-4, -6], [-7, -5], [-3, -8], [-14, -10], [-20, -11], [-16, -22], [-25, -19], [-30, -12], [-28, -33]];
-const progress = () => ({ rounds: seasonRounds, players: Object.fromEntries(totals.map((total, i) => [i + 1, { scores: [...firstTwo[i], total - firstTwo[i][0] - firstTwo[i][1]], exact: [2, 1, 3], extra: 0 }])) });
+const progress = () => ({ rounds: seasonRounds, players: Object.fromEntries(totals.map((total, i) => [i + 1, { scores: [...firstTwo[i], total - firstTwo[i][0] - firstTwo[i][1]], exact: [2, 1, 3], adjusted: [0, 0, 0], extra: 0 }])) });
 // Names as somebody could type them, and the real calculation, so that this page can never differ from the app's.
 const { summarise, COLORS } = require('../../src/profile');
 const own = new Map();

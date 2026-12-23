@@ -1,5 +1,5 @@
 import { h, fill } from './dom.js';
-import { get, post } from './api.js';
+import { device, get, post } from './api.js';
 import { install, isInstalled, isApple } from './pwa.js';
 import { busy, card } from './ui.js';
 import { toast } from './toast.js';
@@ -45,9 +45,9 @@ export async function disablePush() {
 export async function syncPush() {
   const subscription = capable() && Notification.permission === 'granted' && await current();
   const today = `${subscription?.endpoint} ${new Date().toDateString()}`;
-  if (!subscription || localStorage.getItem(TOLD) === today) return;
+  if (!subscription || device.read(TOLD) === today) return;
   await post('/api/push/subscribe', { subscription: subscription.toJSON() });
-  localStorage.setItem(TOLD, today);
+  device.write(TOLD, today);
 }
 
 const button = (label, run, kind = 'secondary') => h('button', { class: `btn btn-${kind}`, type: 'button', on: { click: e => busy(e.currentTarget, async () => {
@@ -88,10 +88,10 @@ export function pushCard() {
 
 /** One quiet offer on Home, until it is answered. */
 export async function pushOffer() {
-  if (localStorage.getItem(DISMISSED)) return null;
+  if (device.read(DISMISSED)) return null;
   const now = await pushState();
   if (!['off', 'install'].includes(now)) return null;
-  const close = () => { localStorage.setItem(DISMISSED, '1'); offer.remove(); };
+  const close = () => { device.write(DISMISSED, 1); offer.remove(); };
   const offer = h('section', { class: 'offer', 'aria-label': 'Notifications' },
     h('p', {}, h('strong', {}, 'Never miss a lock. '), now === 'install' ? 'Install the app to get reminders on this iPhone or iPad.' : 'Get a reminder before picks lock, and your score after each race.'),
     h('div', { class: 'button-row' }, now === 'install' ? button('How to install', install) : button('Turn on', () => turnOn(async () => offer.remove())), button('Not now', close, 'quiet')));

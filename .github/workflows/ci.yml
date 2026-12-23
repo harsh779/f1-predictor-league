@@ -17,6 +17,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run test:web
+      - run: npm run test:stress
       - name: Get the data service for the simulated season
         uses: actions/checkout@v4
         with:
