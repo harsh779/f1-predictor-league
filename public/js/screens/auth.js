@@ -14,7 +14,6 @@ const MESSAGES = {
 };
 
 export function renderAuth(main, error) {
-  const rules = state.config.rules;
   const about = (title, text) => h('li', {}, h('h2', {}, title), h('p', { class: 'muted' }, text));
   let invite = '';
   try { invite = sessionStorage.getItem('invite') || ''; } catch { /* storage is off */ }
@@ -49,7 +48,7 @@ export function renderAuth(main, error) {
   document.title = 'F1 Strategy League';
   fill(main, h('div', { class: 'auth' },
     h('h1', {}, h('span', { class: 'brand-mark' }, 'F1'), ' Strategy League'),
-    h('p', { class: 'muted' }, `A free prediction game for friends. Call every Grand Prix of ${state.config.season} before it starts, and see who knows Formula 1 best.`),
+    h('p', { class: 'muted' }, 'A free prediction game for friends. Call every Grand Prix of the season before it starts, and see who knows Formula 1 best.'),
     error && !codeProblem && h('p', { class: 'notice notice-error', role: 'alert' }, MESSAGES[error] || MESSAGES.oauth_failed),
     isInsideApp() && h('p', { class: 'notice' }, `Google does not allow signing in inside this app. Open this page in ${/android/i.test(navigator.userAgent) ? 'Chrome' : 'Safari'} instead.`),
     invite ? [h('p', { class: 'notice' }, 'You are invited to play in the league.'), google('Join with Google', invite, 'primary'), google('Sign in without joining', '', 'quiet')]
@@ -57,8 +56,9 @@ export function renderAuth(main, error) {
     state.config.devLogin && h('a', { class: 'btn btn-quiet', href: '/auth/local-dev' }, 'Local test sign-in'),
     h('ul', { class: 'auth-about' },
       about('Predict', 'Pick the podium, the midfield battles and the backmarkers for every race weekend.'),
-      about('Score', `An exact call earns ${rules.exact} points, and every place you miss by costs you.`),
+      about('Score', 'An exact call earns the most points, and every place you miss by costs you.'),
       about('Follow', 'Watch live timing during sessions and climb the league table after each race.')),
+    h('p', { class: 'fine' }, 'Everyone can sign in and watch. Playing is by invitation.'),
     h('p', { class: 'fine' }, 'Google sign-in gives the app your name and email address, only to recognise you. ', h('a', { href: '/privacy.html' }, 'Privacy policy')),
     h('p', { class: 'fine' }, 'An unofficial fan project, not associated with Formula 1.')));
 }

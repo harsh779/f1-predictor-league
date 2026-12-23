@@ -192,3 +192,7 @@ After changing data by hand, for example with `scripts/restore-backup.js`, resta
 **A failed read is never the server's answer.** The form then stays open for choosing, sends nothing, and asks again until the server can say what it has.
 
 **Only members choose a name, colour and number.** The answers about taken names and numbers name members.
+
+## 2026-12-23: The page explains itself before any script runs
+
+Google refused to show the app's name at sign-in because it could not tell from the home page what the app is for. The page only said "Loading" until its scripts had run. `public/index.html` now holds the introduction itself, with the use of Google sign-in and the privacy link. The sign-in page says the same, and a test compares them. A device with a signed-in account still sees only "Loading" (`data-known`, set in `public/js/mode.js`). Rejected: a separate page for Google, because Google should check what people see.
