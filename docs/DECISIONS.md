@@ -185,6 +185,8 @@ After changing data by hand, for example with `scripts/restore-backup.js`, resta
 
 **The sequences compare remembered answers with the database after every step.** This is the safety net for `db.cached`. It was tested by breaking the memory on purpose.
 
-**A device never stores a whole set of picks as unsent work.** Rejected after a review on the same day: with two devices, an old set could replace newer picks.
+**The server decides which choice of a pick is the newest** (`src/changes.js`). A device sends only what was changed, with the moment of each change, and keeps it until an answer comes (`public/js/unsent.js`). Rejected on the same day, each after a review found a way to lose picks: keeping the whole set on the device, and letting the device guess what another device did. `test/stress/devices.test.js` plays random stories of two devices on a bad line; the last choice of every pick must count.
+
+**A failed read is never the server's answer.** The form then stays open for choosing, sends nothing, and asks again until the server can say what it has.
 
 **Only members choose a name, colour and number.** The answers about taken names and numbers name members.

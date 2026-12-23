@@ -29,12 +29,11 @@ module.exports = function playerRoutes({ config, league, players, invites, push,
     router.get('/api/my-prediction', member, async (req, res) => res.json(await league.mine(req.player.id)));
     router.get('/api/draft-picks', member, async (req, res) => res.json(await league.draft(req.player.id)));
     router.post('/api/draft-picks', member, writeLimiter, async (req, res) => {
-        res.json({ success: true, saved_at: await league.saveDraft(req.player.id, req.body) });
+        res.json({ success: true, ...await league.saveDraft(req.player.id, req.body) });
     });
     router.get('/api/season-picks', member, async (req, res) => res.json(await league.seasonPicks(req.player.id)));
     router.post('/api/season-picks', member, writeLimiter, async (req, res) => {
-        await league.saveSeasonPicks(req.player.id, req.body, req.receivedAt);
-        res.json({ success: true });
+        res.json({ success: true, ...await league.saveSeasonPicks(req.player.id, req.body, req.receivedAt) });
     });
     router.get('/api/push/key', member, async (_req, res) => res.json({ key: await push.publicKey() }));
     router.post('/api/push/subscribe', member, writeLimiter, async (req, res) => {

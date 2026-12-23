@@ -6,6 +6,7 @@ const { withPlaces, cleanPicks, validatePicks, normalizeName, normalizeTeam, RUL
 const { raceStart } = require('./calendar');
 const { withDistinctName } = require('./players');
 const { summarise } = require('./profile');
+const { applyChanges, inOrder } = require('./changes');
 
 /** Picks, drafts, champion picks and standings for one season. What is only shown comes from `db.cached` (src/db.js), what decides something from `db`. */
 function createLeague({ db, calendar, players, season, seasonData, now = Date.now, onChange = () => {} }) {
@@ -74,6 +75,29 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
         if (!await isPlaying(playerId, db.cached) && !await isPlaying(playerId)) throw new AppError(409, 'NOT_PLAYING', 'Confirm first that you want to play this season.');
     }
 
+    const playerTurn = inOrder();
+    /** Single changes from one device, over the newest picks of all devices. */
+    async function changeDraft(playerId, race, changes) {
+        const key = [season, race.slug, playerId];
+        // Remembered rows are right here: every write goes through this process, and those of one player in order.
+        const [draft, sent] = await Promise.all([
+            db.cached.get('SELECT picks, saved_at, changed FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', key),
+            db.cached.get('SELECT picks, submitted_at FROM predictions WHERE season = ? AND race_slug = ? AND player_id = ?', key)]);
+        const known = cleanPicks(Object.fromEntries(Object.entries(changes).map(([field, change]) => [field, change?.value])));
+        const next = applyChanges({
+            values: cleanPicks(JSON.parse((draft || sent)?.picks || '{}')), times: JSON.parse(draft?.changed || '{}'),
+            floor: Date.parse((draft && !draft.changed ? draft.saved_at : sent?.submitted_at) || 0) || 0, now: now(),
+            changes: Object.fromEntries(Object.keys(known).filter(field => Object.hasOwn(changes, field)).map(field => [field, { value: known[field], at: changes[field]?.at }]))
+        });
+        const at = next.applied ? timestamp() : draft?.saved_at || sent?.submitted_at || timestamp();
+        if (next.applied) {
+            await db.run(`INSERT INTO drafts (season, race_slug, player_id, picks, saved_at, changed) VALUES (?, ?, ?, ?, ?, ?)
+                          ON CONFLICT (season, race_slug, player_id) DO UPDATE SET picks = excluded.picks, saved_at = excluded.saved_at, changed = excluded.changed`,
+            [...key, JSON.stringify(next.values), at, JSON.stringify(next.times)]);
+        }
+        return { saved_at: at, picks: next.values, draft: Boolean(next.applied || draft) };
+    }
+
     return {
         openRace, isPlaying,
         showsAsPlaying: playerId => isPlaying(playerId, db.cached),
@@ -90,8 +114,8 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             const race = await openRace(receivedAt, raw?.race_slug);
             const picks = checked(raw, race);
             await requirePlaying(playerId);
-            await db.batch([...pickStatements(race, playerId, picks, 'player-submit'),
-                { sql: 'DELETE FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', args: [season, race.slug, playerId] }]);
+            await playerTurn(playerId, () => db.batch([...pickStatements(race, playerId, picks, 'player-submit'),
+                { sql: 'DELETE FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', args: [season, race.slug, playerId] }]));
             onChange('prediction-submit');
         },
 
@@ -104,10 +128,11 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
         async saveDraft(playerId, raw) {
             const race = await openRace(now(), raw?.race_slug);
             const at = timestamp();
+            if (raw?.changes && typeof raw.changes === 'object') return playerTurn(playerId, () => changeDraft(playerId, race, raw.changes));
             await db.run(`INSERT INTO drafts (season, race_slug, player_id, picks, saved_at) VALUES (?, ?, ?, ?, ?)
-                          ON CONFLICT (season, race_slug, player_id) DO UPDATE SET picks = excluded.picks, saved_at = excluded.saved_at`,
+                          ON CONFLICT (season, race_slug, player_id) DO UPDATE SET picks = excluded.picks, saved_at = excluded.saved_at, changed = NULL`,
             [season, race.slug, playerId, JSON.stringify(cleanPicks(raw)), at]);
-            return at;
+            return { saved_at: at };
         },
 
         async draft(playerId) {
@@ -142,17 +167,28 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             };
         },
 
-        async saveSeasonPicks(playerId, { season_driver: driver, season_constructor: constructor } = {}, receivedAt = now()) {
+        async saveSeasonPicks(playerId, raw, receivedAt = now()) {
             const lock = await calendar.seasonLock();
             if (!lock || receivedAt >= lock.lockTime.getTime()) throw new AppError(403, 'SEASON_PICKS_LOCKED', 'Champion picks are locked for this season.');
-            const team = seasonData.teams.find(item => normalizeTeam(item.name) === normalizeTeam(constructor));
-            const name = seasonData.teams.flatMap(item => item.drivers).find(item => normalizeName(item.name) === normalizeName(driver))?.name;
-            if (!team || !name) throw new AppError(400, 'INVALID_PICKS', 'Choose a driver and a constructor from this season\'s grid.');
             await requirePlaying(playerId);
-            await db.run(`INSERT INTO season_picks (season, player_id, driver, constructor, saved_at) VALUES (?, ?, ?, ?, ?)
-                          ON CONFLICT (season, player_id) DO UPDATE SET driver = excluded.driver, constructor = excluded.constructor, saved_at = excluded.saved_at`,
-            [season, playerId, name, team.name, timestamp()]);
-            onChange('season-picks');
+            return playerTurn(playerId, async () => {
+                const row = await db.cached.get('SELECT driver, constructor, saved_at, changed FROM season_picks WHERE season = ? AND player_id = ?', [season, playerId]);
+                const changes = raw?.changes && typeof raw.changes === 'object' ? raw.changes : { season_driver: { value: raw?.season_driver }, season_constructor: { value: raw?.season_constructor } };
+                const next = applyChanges({
+                    values: { season_driver: row?.driver, season_constructor: row?.constructor }, times: JSON.parse(row?.changed || '{}'), floor: row && !row.changed ? Date.parse(row.saved_at) || 0 : 0, now: now(),
+                    changes: Object.fromEntries(['season_driver', 'season_constructor'].filter(field => Object.hasOwn(changes, field)).map(field => [field, changes[field]]))
+                });
+                const team = seasonData.teams.find(item => normalizeTeam(item.name) === normalizeTeam(next.values.season_constructor));
+                const name = seasonData.teams.flatMap(item => item.drivers).find(item => normalizeName(item.name) === normalizeName(next.values.season_driver))?.name;
+                if (!team || !name) throw new AppError(400, 'INVALID_PICKS', 'Choose a driver and a constructor from this season\'s grid.');
+                if (next.applied) {
+                    await db.run(`INSERT INTO season_picks (season, player_id, driver, constructor, saved_at, changed) VALUES (?, ?, ?, ?, ?, ?)
+                                  ON CONFLICT (season, player_id) DO UPDATE SET driver = excluded.driver, constructor = excluded.constructor, saved_at = excluded.saved_at, changed = excluded.changed`,
+                    [season, playerId, name, team.name, timestamp(), JSON.stringify(next.times)]);
+                    onChange('season-picks');
+                }
+                return { season_driver: name, season_constructor: team.name };
+            });
         },
 
         /**

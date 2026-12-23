@@ -49,6 +49,8 @@ const profileOf = id => {
 const result = () => ({ meta: { meeting: 'Japanese Grand Prix', session_name: 'Race', session_type: 'Race', archive_path: 'x/' }, drivers: Object.fromEntries(drivers.map(d => [d.num, { name: d.name.replace(/\S+$/, s => s.toUpperCase()), team: d.team, team_color: d.color }])),
   results: drivers.map((d, i) => ({ position: i + 1, driver_number: String(d.num), gap_to_leader: i ? `+${(i * 3.217).toFixed(3)}` : null, best_lap_time: `1:3${i % 10}.${100 + i}`, laps_completed: i > 19 ? 31 : 53, retired: i > 19, stints: [{ compound: 'MEDIUM' }, { compound: 'HARD' }] })) });
 
+const plain = changes => Object.fromEntries(Object.entries(changes || {}).map(([field, change]) => [field, change.value]));
+
 function createMock() {
   own.clear();
   const s = { scenario: 'open', isAdmin: true, member: true, playing: true, newcomer: false, invites: [{ id: 2, code: 'BOXBOX22', places: 5, used: 2, people: 'Asha Rao, Ben Carter', link: 'http://localhost/?invite=BOXBOX22' }, { id: 1, code: 'GRIDGRID', places: 1, used: 1, people: 'Chen Li', link: 'http://localhost/?invite=GRIDGRID' }], country: null, slow: 0, boards: 0, hang: 0, silent: null, overtake: false, flag: 'AllClear', nextMs: 500, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [], failPost: null, delayPost: 0, serverAhead: 0, slug: null };
@@ -100,8 +102,8 @@ function createMock() {
     '/api/admin/races': () => races.map((r, i) => ({ round: i + 1, slug: r[0].toLowerCase(), name: `${r[0]} Grand Prix`, status: adminStatus[i] || 'open', detail: i === 1 ? 'No picks were submitted.' : i === 2 ? 'The race classification is incomplete.' : null, picks: i === 1 ? 0 : i < 4 ? 9 : 0 }))
   };
   const post = {
-    '/predict': data => { s.predictions = { ...data, submitted_at: iso(0) }; s.draft = null; }, '/api/draft-picks': data => { s.draft = { ...data, saved_at: iso(0) }; return { success: true, saved_at: s.draft.saved_at }; },
-    '/api/season-picks': data => { s.seasonPicks = data; }, '/auth/logout': () => { s.signedIn = false; },
+    '/predict': data => { s.predictions = { ...data, submitted_at: iso(0) }; s.draft = null; }, '/api/draft-picks': data => { s.draft = { ...(s.draft || s.predictions), submitted_at: undefined, ...plain(data.changes), saved_at: iso(0) }; return { success: true, saved_at: s.draft.saved_at, picks: s.draft, draft: true }; },
+    '/api/season-picks': data => { s.seasonPicks = { ...s.seasonPicks, ...plain(data.changes) }; return { success: true, ...s.seasonPicks }; }, '/auth/logout': () => { s.signedIn = false; },
     '/api/finalize': data => ({ success: true, message: 'Scored.', results: [{ round: data.round || 3, name: 'Japanese Grand Prix', status: 'completed', message: 'Scored.' }] }),
     '/api/push/test': () => ({ success: true, message: 'Sent. It should appear in a few seconds.' }),
     '/api/admin/invites': data => { s.invites = [{ id: 3, code: 'PITLANE3', places: data.places, used: 0, people: null, link: 'http://localhost/?invite=PITLANE3' }, ...s.invites]; return { success: true, message: `Code PITLANE3 is ready for ${data.places} people.` }; },

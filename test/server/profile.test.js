@@ -156,3 +156,11 @@ test('merging keeps what the person chose, and people who only watch choose noth
     assert.equal((await app.post('/api/profile', { name: family.name, color: '#1864ab', number: null }, { as: family })).json.name, family.name);
     assert.equal((await app.services.players.byId(family.id)).own_name, 0);
 });
+
+test('a correction without a race is shown, and the page does not invent a place', async t => {
+    const app = await startApp(); t.after(app.stop);
+    const admin = await app.addPlayer('Admin', { admin: true }); const ann = await app.addPlayer('Ann');
+    await app.post('/api/admin/adjust-score', { playerId: ann.id, points: 5, reason: 'Late email' }, { as: admin });
+    const profile = (await app.get(`/api/players/${ann.id}/profile`, { as: ann })).json;
+    assert.deepEqual([profile.races, profile.place, profile.total, profile.rounds.length], [0, null, null, 1]);
+});

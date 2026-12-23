@@ -1,0 +1,74 @@
+'use strict';
+// The same person on a phone and a laptop, in Chrome against the real app.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const jwt = require('jsonwebtoken');
+const { playSeason } = require('../season/season');
+let chromium;
+try { ({ chromium } = require('playwright-core')); } catch { /* reported below */ }
+
+test('two devices of one person in Chrome', { skip: !chromium && 'playwright-core is not installed', timeout: 90_000 }, async t => {
+  const { app, players, picksFor, calendar } = await playSeason({ rounds: 0, t });
+  // Both clocks run, as in life. A choice is compared by its moment.
+  let before = Date.now(); const clock = setInterval(() => { const now = Date.now(); app.world.now += now - before; before = now; }, 20); t.after(() => clearInterval(clock));
+  const browser = await chromium.launch({ channel: 'chrome' }); t.after(() => browser.close());
+  const device = async as => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    await context.addCookies([{ name: 'f1_session', value: jwt.sign({ auth_id: as.auth_id }, 'test-secret'), url: app.base }]);
+    const page = await context.newPage(); page.setDefaultTimeout(9000); page.problems = [];
+    page.on('pageerror', e => page.problems.push(e.message));
+    await page.goto(`${app.base}/#/predict`); await page.locator('#pick-p1').waitFor(); await page.waitForTimeout(400);
+    return page;
+  };
+  const choose = async (page, id, name) => { await page.click(`#pick-${id}`); await page.locator('.option', { hasText: name }).click(); };
+  const go = async (page, id) => { await page.evaluate(hash => { location.hash = `#/${hash}`; }, id); await page.waitForSelector(`.screen-${id}`); await page.waitForTimeout(400); };
+  const stored = async (as, path) => (await app.get(path, { as })).json;
+  /** The server gets the request, the device never sees the answer. */
+  const loseAnswer = (page, path) => page.route(path, async route => { await route.fetch().catch(() => {}); await route.abort().catch(() => {}); });
+
+  await t.test('an answer got lost: only opening Predict later changes nothing', async () => {
+    const [me] = players; const phone = await device(me); const laptop = await device(me);
+    await loseAnswer(phone, '**/api/season-picks'); await choose(phone, 'season_driver', 'George Russell'); await choose(phone, 'season_constructor', 'Mercedes');
+    await phone.getByText(/^Not saved/).waitFor(); assert.equal((await stored(me, '/api/season-picks')).season_driver, 'George Russell');
+    await go(phone, 'rules'); await phone.unrouteAll({ behavior: 'ignoreErrors' });
+    app.world.now += 60_000; await go(laptop, 'home'); await go(laptop, 'predict');
+    await laptop.evaluate(() => { const real = Date.now; Date.now = () => real() + 60_000; });
+    await choose(laptop, 'season_driver', 'Lando Norris'); await laptop.waitForTimeout(400); await choose(laptop, 'season_constructor', 'McLaren'); await laptop.waitForTimeout(600);
+    assert.deepEqual(await stored(me, '/api/season-picks').then(p => [p.season_driver, p.season_constructor]), ['Lando Norris', 'McLaren']);
+    app.world.now += 60_000; await go(phone, 'predict'); await phone.waitForTimeout(1200);
+    assert.deepEqual(await stored(me, '/api/season-picks').then(p => [p.season_driver, p.season_constructor]), ['Lando Norris', 'McLaren'], 'nobody tapped anything on the phone');
+    assert.match(await phone.innerText('#pick-season_driver'), /Lando Norris/);
+    assert.equal(await phone.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('league:unsent')).length), 0);
+    assert.deepEqual([...phone.problems, ...laptop.problems], []); await phone.context().close(); await laptop.context().close();
+  });
+
+  await t.test('the server cannot say what it has: choices wait, and only they are sent afterwards', async () => {
+    const [, me] = players; const old = picksFor(me, calendar[0]); await app.post('/predict', old, { as: me });
+    const phone = await device(me); await go(phone, 'home');
+    const free = ['George Russell', 'Lando Norris', 'Max Verstappen', 'Charles Leclerc', 'Lewis Hamilton', 'Oscar Piastri', 'Carlos Sainz', 'Pierre Gasly'];
+    const newer = { ...old, w_race_loser: free.find(name => name !== old.w_race_loser), p1: old.p2, p2: old.p1 };
+    app.world.now += 60_000; assert.equal((await app.post('/predict', newer, { as: me })).status, 200);
+    await phone.route('**/api/my-prediction', route => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+    await go(phone, 'predict'); await phone.waitForTimeout(500);
+    const posts = []; phone.on('request', request => { if (request.method() === 'POST') posts.push(request.postData()); });
+    const other = free.find(name => ![old.p10, newer.p10, ...['p1', 'p2', 'p3', 'p11', 'p21', 'p22'].map(id => old[id])].includes(name)) || 'Oliver Bearman';
+    await choose(phone, 'p10', other); await phone.waitForTimeout(700);
+    assert.deepEqual(posts, [], 'nothing is sent on an old basis'); assert.equal(await phone.locator('.submit-bar button').isDisabled(), true);
+    await phone.unrouteAll({ behavior: 'ignoreErrors' });
+    await phone.getByText(/Draft saved/).waitFor(); // it asks again by itself
+    const draft = await stored(me, '/api/draft-picks');
+    assert.deepEqual(['p1', 'p2', 'p10', 'w_race_loser'].map(id => draft[id]), [newer.p1, newer.p2, other, newer.w_race_loser]);
+    assert.match(await phone.innerText('#pick-p1'), new RegExp(newer.p1));
+    assert.deepEqual(phone.problems, []); await phone.context().close();
+  });
+
+  await t.test('both forms are open: each change reaches the other device\u2019s set, none replaces it', async () => {
+    const [,, me] = players; const phone = await device(me); const laptop = await device(me);
+    await choose(phone, 'p1', 'George Russell'); await phone.getByText(/Draft saved/).waitFor();
+    await choose(laptop, 'p2', 'Lando Norris'); await laptop.getByText(/Draft saved/).waitFor();
+    assert.match(await laptop.innerText('#pick-p1'), /George Russell/, 'the laptop learns what the phone chose');
+    await choose(phone, 'p3', 'Max Verstappen'); await phone.waitForFunction(() => /Lando Norris/.test(document.querySelector('#pick-p2').textContent));
+    const draft = await stored(me, '/api/draft-picks'); assert.deepEqual([draft.p1, draft.p2, draft.p3], ['George Russell', 'Lando Norris', 'Max Verstappen']);
+    assert.deepEqual([...phone.problems, ...laptop.problems], []); await phone.context().close(); await laptop.context().close();
+  });
+});

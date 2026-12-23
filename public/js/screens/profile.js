@@ -27,7 +27,7 @@ export default {
       load(body, signal, async how => {
         const [them, me] = await Promise.all([getSaved(profilePath(id), how), state.me.playing ? getSaved(profilePath(state.me.id), how) : null]);
         return { them, me };
-      }, ({ them, me }) => h('div', { class: 'profile' }, head(them), me?.rounds.length && them.rounds.length ? duel(me, them) : null, season(them, signal), badges(them)), { rows: 10, instant: true });
+      }, ({ them, me }) => h('div', { class: 'profile' }, head(them), me?.races && them.races ? duel(me, them) : null, season(them, signal), badges(them)), { rows: 10, instant: true });
       return;
     }
     const tab = ['badges', 'settings'].includes(which) ? which : 'season';
@@ -53,9 +53,10 @@ const fact = (label, value, note) => value !== null && value !== undefined && h(
 
 function season(p, signal) {
   const own = p.id === state.me.id;
-  if (!p.rounds.length) {
-    return p.playing ? emptyState(own ? 'The season has not started for you yet' : 'No results yet', own ? 'Your results, strengths and places appear here after your first scored race.' : 'Results appear here after the first scored race.', own && linkButton('#/predict', 'Your picks'))
-      : emptyState(own ? 'You are not playing this season' : 'Not playing this season', own ? 'Confirm on the Predict screen that you want to play.' : null, own && linkButton('#/predict', 'Predict'));
+  const byRace = p.rounds.length > 0 && h('section', { class: 'card is-wide' }, h('h2', { class: 'card-title' }, 'Race by race'), roundList(p.rounds.map(r => ({ ...r, race_slug: r.slug, race_name: r.name })), slug => openScore({ playerId: p.id, season: p.season, slug }, signal)));
+  if (!p.races) {
+    return [p.playing ? emptyState(own ? 'The season has not started for you yet' : 'No results yet', own ? 'Your results, strengths and places appear here after your first scored race.' : 'Results appear here after the first scored race.', own && linkButton('#/predict', 'Your picks'))
+      : emptyState(own ? 'You are not playing this season' : 'Not playing this season', own ? 'Confirm on the Predict screen that you want to play.' : null, own && linkButton('#/predict', 'Predict')), byRace];
   }
   const race = item => item && [signed(item.score), shortRace(item.name)];
   const [best, worst] = [race(p.best), race(p.worst)];
@@ -68,7 +69,7 @@ function season(p, signal) {
     p.groups.length > 0 && card(own ? 'What you call best' : 'Strengths', h('ul', { class: 'strengths' }, [...p.groups].sort((a, b) => percent(b) - percent(a)).map(group => h('li', {},
       h('div', {}, h('strong', {}, group.title), h('span', { class: 'muted' }, `${group.hits} of ${group.calls} exact`)), h('span', { class: 'share', vars: { '--share': `${percent(group)}%` }, 'aria-hidden': 'true' }), h('b', {}, `${percent(group)}%`)))),
       p.favourite && h('p', { class: 'fine' }, `Picked to win most often: ${p.favourite.name}, ${times(p.favourite.times)}, ${p.favourite.right === 0 ? 'never right so far' : `right ${times(p.favourite.right)}`}.`)),
-    h('section', { class: 'card is-wide' }, h('h2', { class: 'card-title' }, 'Race by race'), roundList(p.rounds.map(r => ({ ...r, race_slug: r.slug, race_name: r.name })), slug => openScore({ playerId: p.id, season: p.season, slug }, signal)))
+    byRace
   ];
 }
 

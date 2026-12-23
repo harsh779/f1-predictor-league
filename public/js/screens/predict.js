@@ -1,9 +1,10 @@
 import { h, fill, icon } from '../dom.js';
-import { device, getSaved, post, readSaved, remember } from '../api.js';
+import { getSaved, getWithAge, post, readSaved, remember } from '../api.js';
 import { askForPicks, driverByName, membershipChanged, myPicks, nextRace, state, teamByName } from '../state.js';
 import { dateTime, shortRace, time } from '../format.js';
 import { countdownView, emptyState, linkButton, load, pageHead, segments, teamBar, busy } from '../ui.js';
 import { openPicker } from '../picker.js';
+import { unsentChanges } from '../unsent.js';
 import { toast } from '../toast.js';
 import { missedRoundText } from './rules.js';
 import { card } from '../ui.js';
@@ -50,17 +51,45 @@ export default {
       if (race.status === 'season_complete') return { race };
       const data = { race, ...await myPicks(race, signal, picks) };
       if (ask.saved && data.unknown) throw new Error('The saved picks are for another race.');
+      if (!ask.saved && data.stale) askAgain();
       return data;
-    }, data => draw(data, copy), { rows: 8, instant, refresh: data => {
+    }, data => draw(data, copy || Boolean(data.stale)), { rows: 8, instant, refresh: data => {
       if (form && data.race.slug === shown.race.slug && data.race.status === 'open' && data.race.hasSprint === shown.race.hasSprint) form.refresh(data);
-      else if (JSON.stringify(data) !== JSON.stringify(shown)) fill(body, draw(data));
+      else if (JSON.stringify(data) !== JSON.stringify(shown)) fill(body, draw(data, Boolean(data.stale)));
     } });
+    // The server could not say what it has. The form keeps waiting, and asks until it can.
+    const askAgain = () => {
+      const timer = setTimeout(async () => {
+        try {
+          const picks = askForPicks(signal);
+          const race = await nextRace(signal);
+          const data = race.status === 'season_complete' ? { race } : { race, ...await myPicks(race, signal, picks) };
+          if (data.stale) askAgain();
+          else if (form && race.slug === shown.race.slug && race.status === 'open' && race.hasSprint === shown.race.hasSprint) form.refresh(data);
+          else if (!signal.aborted) fill(body, draw(data));
+        } catch { if (!signal.aborted) askAgain(); }
+      }, 5000);
+      signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    };
     reload({ instant: true });
     // While still open, the season picks come first so they are not missed. Their place is known before anything is drawn.
     const settle = data => { if (data.seasonLocked) root.append(champions); else if (body.previousSibling !== champions) root.insertBefore(champions, body); };
     settle(readSaved('/api/season-picks')?.data || {});
     let champion = null; let championCopy = false;
-    load(champions, signal, ask => { championCopy = Boolean(ask.saved); return getSaved('/api/season-picks', ask); }, data => { settle(data); champion = championCard(data, championCopy); return champion.el; }, { rows: 3, instant: true, refresh: data => { settle(data); champion.refresh(data); } });
+    load(champions, signal, async ask => {
+      const { data, isStale } = await getWithAge('/api/season-picks', ask);
+      championCopy = isStale;
+      if (isStale && !ask.saved) championsAgain();
+      return data;
+    }, data => { settle(data); champion = championCard(data, championCopy); return champion.el; }, { rows: 3, instant: true, refresh: data => { settle(data); if (!championCopy) champion.refresh(data); } });
+    const championsAgain = () => {
+      const timer = setTimeout(async () => {
+        const { data, isStale } = await getWithAge('/api/season-picks', { signal }).catch(() => ({ isStale: true }));
+        if (signal.aborted) return;
+        if (isStale) championsAgain(); else { settle(data); champion.refresh(data); }
+      }, 5000);
+      signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    };
   }
 };
 
@@ -99,15 +128,12 @@ function lockedView(race, submitted, unknown) {
 
 function formView(race, answer, signal, reload, ready, waiting) {
   const ids = requiredFields(race.hasSprint);
-  // Only what was changed here and did not reach the server yet, never a whole set of picks:
-  // another device may have made newer ones meanwhile, and those must not be replaced by an old copy.
-  const pendingKey = `league:pending:${state.me.id}:${race.season}:${race.slug}`;
-  const pending = { ...device.read(pendingKey) };
-  const settledPending = () => { ids.forEach(id => delete pending[id]); device.drop(pendingKey); };
-  // The newest work of the server wins, with the changes of this device on top.
+  // Only changes are kept and sent, never a whole set of picks: another device may have made newer ones meanwhile.
+  const unsent = unsentChanges(`league:unsent:${state.me.id}:${race.season}:${race.slug}`);
+  /** The newest work the server knows, with the changes of this device on top. */
   const newest = ({ submitted, draft }) => {
     const newerDraft = draft?.saved_at && (!submitted?.submitted_at || draft.saved_at > submitted.submitted_at) && (!submitted || submitted.submitted_at);
-    return only({ ...((newerDraft ? draft : null) || submitted || draft), ...pending }, ids);
+    return only(unsent.over(only((newerDraft ? draft : null) || submitted || draft, ids)), ids);
   };
   const picks = newest(answer);
   let sent = answer.submitted ? only(answer.submitted, ids) : null;
@@ -124,11 +150,16 @@ function formView(race, answer, signal, reload, ready, waiting) {
     clearTimeout(timer); timer = null;
     say('Saving draft');
     try {
-      const saving = { ...picks };
-      await post('/api/draft-picks', { ...saving, race_slug: race.slug }, { keepalive });
-      remember('/api/draft-picks', { season: race.season, race_slug: race.slug, ...saving, saved_at: new Date().toISOString() });
-      if (!same(saving, picks, ids)) return; // a newer change is already on its way
-      settledPending();
+      const changes = unsent.toSend();
+      if (!Object.keys(changes).length) { say('Draft saved', 'ok'); return; }
+      const answer = await post('/api/draft-picks', { changes, race_slug: race.slug }, { keepalive });
+      unsent.arrived(changes);
+      const newestPicks = only(answer.picks, ids);
+      if (answer.draft) remember('/api/draft-picks', { season: race.season, race_slug: race.slug, ...newestPicks, saved_at: answer.saved_at });
+      // Another device may have changed other picks meanwhile.
+      const together = only(unsent.over(newestPicks), ids);
+      if (!same(together, picks, ids)) { Object.assign(picks, together); draw(); }
+      if (unsent.any()) return; // a newer change is already on its way
       say(`Draft saved ${time(new Date())}`, 'ok');
     } catch (error) {
       if (error.status === 403 || error.code === 'RACE_CHANGED') return signal.aborted ? undefined : reload();
@@ -141,9 +172,9 @@ function formView(race, answer, signal, reload, ready, waiting) {
     timer = setTimeout(saveDraft, 300); // several quick choices make one request
   };
   const choose = (id, name) => {
-    picks[id] = name; pending[id] = name;
-    device.write(pendingKey, pending);
-    if (!waiting) send();
+    unsent.set(id, name);
+    picks[id] = name;
+    if (!waiting) send(); else say('Saved on this device. It will sync when the server answers.', 'warn');
     draw();
   };
 
@@ -187,12 +218,13 @@ function formView(race, answer, signal, reload, ready, waiting) {
       try {
         // Picks can still be changed while the request is on its way. Only what was sent is submitted.
         const sending = { ...picks };
+        const included = unsent.toSend();
         submit.textContent = 'Submitting';
         await post('/predict', { ...sending, race_slug: race.slug });
         sent = sending;
+        unsent.arrived(included);
         remember('/api/my-prediction', { ...sending, season: race.season, race_slug: race.slug, submitted_at: new Date().toISOString() });
         if (same(sending, picks, ids)) {
-          settledPending();
           say(`Submitted ${time(new Date())}`, 'ok');
           toast('Your picks are in. You can change them until the lock.', { kind: 'success' });
         } else {
@@ -222,18 +254,19 @@ function formView(race, answer, signal, reload, ready, waiting) {
   };
   describe(answer);
   // Changes from before that never reached the server.
-  if (!waiting && Object.keys(pending).length) send();
+  if (!waiting && unsent.any()) send();
   draw();
   ready({
     /** The server's answer, with what was chosen meanwhile on top. */
     refresh(fresh) {
+      if (fresh.stale) { if (unsent.any()) say('Saved on this device. It will sync when the server answers.', 'warn'); else say('The server does not answer. You can choose already.', 'warn'); return; }
       const before = { ...picks };
       waiting = false;
       if (fresh.race.lockTime !== race.lockTime) { const moved = heading(fresh.race); head.replaceWith(moved); head = moved; }
       sent = fresh.submitted ? only(fresh.submitted, ids) : null;
       Object.assign(picks, newest(fresh));
       describe(fresh);
-      if (Object.keys(pending).length) send();
+      if (unsent.any()) send();
       if (same(before, picks, ids)) summary(); else draw();
     }
   });
@@ -245,10 +278,9 @@ function championCard(data, waiting) {
   const { rules, season } = state.config;
   const ids = ['season_driver', 'season_constructor'];
   let saved = only(data, ids);
-  // Chosen here, but not saved on the server yet.
-  const pendingKey = `league:pending-champions:${state.me.id}:${season}`;
-  const pending = data.seasonLocked ? {} : { ...device.read(pendingKey) };
-  const picks = only({ ...saved, ...pending }, ids);
+  const unsent = unsentChanges(`league:unsent-champions:${state.me.id}:${season}`);
+  const newest = answer => { if (answer.seasonLocked) unsent.clear(); return only(unsent.over(only(answer, ids)), ids); };
+  const picks = newest(data);
   let problem = null;
   let saving = false;
   const complete = () => Boolean(picks.season_driver && picks.season_constructor);
@@ -267,7 +299,7 @@ function championCard(data, waiting) {
       h('span', { class: 'field-label', id: `label-${id}` }, h('span', { class: 'code' }, `+${points}`), label),
       data.seasonLocked ? h('p', { class: 'pick is-set is-locked' }, h('span', {}, saved[id] || 'No pick'), icon('lock'))
         : h('button', { class: ['pick', picks[id] && 'is-set'], type: 'button', id: `pick-${id}`, 'aria-haspopup': 'dialog', 'aria-labelledby': `label-${id} value-${id}`,
-          on: { click: () => openPicker({ title: label, type, value: picks[id], onPick: name => { picks[id] = name; pending[id] = name; device.write(pendingKey, pending); problem = null; draw(); if (complete()) save(); } }) } },
+          on: { click: () => openPicker({ title: label, type, value: picks[id], onPick: name => { unsent.set(id, name); picks[id] = name; problem = null; draw(); if (complete()) save(); } }) } },
         h('span', { id: `value-${id}` }, picks[id] || 'Choose'), picks[id] && picks[id] === saved[id] ? icon('check') : !picks[id] && icon('plus')));
     fill(el, h('h2', { class: 'card-title' }, `${season} world champions`),
       h('p', { class: 'muted' }, data.seasonLocked ? 'Locked for the season.' : data.seasonLockTime ? `Two picks for the whole season. They lock ${dateTime(data.seasonLockTime)}.` : 'Two picks for the whole season. The lock time is not confirmed yet.'),
@@ -281,11 +313,13 @@ function championCard(data, waiting) {
     const sending = { ...picks };
     draw();
     try {
-      await post('/api/season-picks', sending);
-      saved = sending;
-      ids.forEach(id => { if (pending[id] === sending[id]) delete pending[id]; });
-      if (Object.keys(pending).length) device.write(pendingKey, pending); else device.drop(pendingKey);
-      remember('/api/season-picks', { ...data, ...sending });
+      // After a problem everything shown is sent again, as one choice made now.
+      const changes = unsent.any() ? unsent.toSend() : Object.fromEntries(ids.map(id => [id, { value: sending[id] }]));
+      const answer = await post('/api/season-picks', { changes });
+      saved = only({ ...sending, ...answer }, ids);
+      unsent.arrived(changes);
+      Object.assign(picks, only(unsent.over(saved), ids));
+      remember('/api/season-picks', { ...data, ...saved });
     } catch (error) {
       problem = error.message;
     }
@@ -302,7 +336,7 @@ function championCard(data, waiting) {
       waiting = false;
       data = fresh;
       saved = only(fresh, ids);
-      Object.assign(picks, only(fresh.seasonLocked ? saved : { ...saved, ...pending }, ids));
+      Object.assign(picks, newest(fresh));
       if (!fresh.seasonLocked && !isSaved() && complete()) save();
       else if (JSON.stringify([data, picks]) !== before) draw();
     }

@@ -37,7 +37,8 @@ export async function myPicks(race, signal, asked = askForPicks(signal)) {
   const [submitted, draft] = await asked;
   const own = data => (data && data.season === race.season && data.race_slug === race.slug ? data : null);
   const read = ({ data, isStale, failed }) => ({ value: own(data), unknown: failed || (!own(data) && (isStale || data !== null)) });
-  return { submitted: read(submitted).value, draft: read(draft).value, unknown: read(submitted).unknown };
+  // `stale`: at least one of them is not the server's word, so nothing may be built on it.
+  return { submitted: read(submitted).value, draft: read(draft).value, unknown: read(submitted).unknown, stale: [submitted, draft].some(answer => answer.failed || answer.isStale) };
 }
 
 /** Asked at the same time as the race, so that a screen waits once and not twice. */

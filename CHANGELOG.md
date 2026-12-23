@@ -33,7 +33,7 @@ session that introduced the practice and back-fills that day's commits.
 - Admin can remove a player. Past seasons keep the name, everything personal is deleted.
 
 ### Fixed
-- An old copy of picks on one device can no longer replace newer picks from another. A device keeps only what was changed on it and lays that over the newest picks of the server.
+- With two devices the last choice of every pick counts, also on a bad line. Before, an old copy on one device could replace newer picks from another. Two open devices now also learn from each other.
 - Champion picks made on a slow line are saved, also when the screen is left at once.
 - Picks can be made with full storage, and the app opens when a browser forbids storage.
 - A damaged link opens a normal screen instead of an empty one.

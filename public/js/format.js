@@ -6,6 +6,8 @@ const valid = value => {
 let offset = 0;
 export function setServerTime(value) { const d = valid(value); if (d) offset = d.getTime() - Date.now(); }
 export const now = () => Date.now() + offset;
+/** A moment of this device's clock on the server's clock. */
+export const serverTime = at => at + offset;
 
 const make = options => new Intl.DateTimeFormat(undefined, options);
 const dayTime = make({ weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
