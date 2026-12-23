@@ -80,7 +80,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
     /**
      * A submission always counts as a whole. Picks chosen after the button was pressed stay as a draft over it,
      * whether they arrived before the submission or arrive later. A submission that was pressed before the stored one but
-     * arrives after it, because its request hung, changes nothing.
+     * arrives after it, because its request hung, changes nothing and is told so.
      */
     async function storeSubmission(playerId, race, picks, tappedAt) {
         const key = [season, race.slug, playerId];
@@ -97,13 +97,10 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
                       WHERE season = ? AND race_slug = ? AND player_id = ? AND ${latest} RETURNING picks`,
                 args: [at, chosen, text, text, chosen, text, ...key, ...key, chosen]
             }]);
-        const [, logged] = results;
-        if (!logged.rowsAffected) {
-            const stored = await db.get('SELECT picks, submitted_at FROM predictions WHERE season = ? AND race_slug = ? AND player_id = ?', key);
-            const draft = await db.get('SELECT picks FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', key);
-            return { submitted_at: stored.submitted_at, submitted: JSON.parse(stored.picks), picks: JSON.parse((draft || stored).picks) };
+        if (!results[1].rowsAffected) {
+            throw new AppError(409, 'OVERTAKEN', 'Newer picks were submitted already. Check your picks and submit again.');
         }
-        return { submitted_at: at, submitted: picks, picks: JSON.parse(results.at(-1).rows[0]?.picks || text) };
+        return { submitted_at: at, picks: JSON.parse(results.at(-1).rows[0]?.picks || text) };
     }
 
     /** Single changes from one device, over the newest picks of all devices. */

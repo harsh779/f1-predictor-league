@@ -1,7 +1,7 @@
 import { h, fill, icon } from '../dom.js';
 import { getWithAge, post, readSaved, remember } from '../api.js';
 import { askForPicks, driverByName, membershipChanged, myPicks, nextRace, state, teamByName } from '../state.js';
-import { clockKnown, dateTime, notBefore, serverTime, shortRace, time } from '../format.js';
+import { clockKnown, dateTime, notBefore, now, shortRace, time } from '../format.js';
 import { countdownView, emptyState, linkButton, load, pageHead, segments, teamBar, busy } from '../ui.js';
 import { openPicker } from '../picker.js';
 import { unsentChanges } from '../unsent.js';
@@ -230,10 +230,10 @@ function formView(race, answer, signal, reload, ready, waiting) {
         turn += 1;
         const sending = { ...picks };
         const included = unsent.toSend();
-        const answer = await post('/predict', { ...sending, race_slug: race.slug, chosen_at: serverTime(Date.now()) });
+        const answer = await post('/predict', { ...sending, race_slug: race.slug, chosen_at: now() });
         turn += 1;
         notBefore(answer.submitted_at);
-        sent = only(answer.submitted, ids);
+        sent = sending;
         unsent.arrived(included);
         remember('/api/my-prediction', { ...sent, season: race.season, race_slug: race.slug, submitted_at: answer.submitted_at });
         // The draft with a later choice may have been answered already, and may be missing in this answer.
@@ -252,7 +252,8 @@ function formView(race, answer, signal, reload, ready, waiting) {
         chosenSince = null;
         toast(error.message, { kind: 'error' });
         say('Not submitted', 'warn');
-        if (error.status === 403 || error.code === 'RACE_CHANGED') reload(); else if (unsent.any()) send();
+        // OVERTAKEN: another device was later. What was chosen here and never arrived is laid over its picks again.
+        if (error.status === 403 || ['RACE_CHANGED', 'OVERTAKEN'].includes(error.code)) reload(); else if (unsent.any()) send();
       }
     });
     draw();

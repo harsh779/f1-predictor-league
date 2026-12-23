@@ -107,7 +107,7 @@ function createMock() {
       const newer = Object.fromEntries(Object.entries(s.draft?.times || {}).filter(([id, at]) => at > chosen && s.draft[id] !== data[id]));
       s.predictions = { ...data, submitted_at: iso(s.serverAhead) }; s.chosen = chosen;
       s.draft = Object.keys(newer).length ? { ...data, ...Object.fromEntries(Object.keys(newer).map(id => [id, s.draft[id]])), times: newer, saved_at: s.predictions.submitted_at } : null;
-      return { success: true, submitted_at: s.predictions.submitted_at, submitted: data, picks: s.draft || data };
+      return { success: true, submitted_at: s.predictions.submitted_at, picks: s.draft || data };
     }, '/api/draft-picks': data => {
       const newer = s.draft && (!s.predictions?.submitted_at || !s.draft.saved_at || s.draft.saved_at >= s.predictions.submitted_at) ? s.draft : null;
       const next = applyChanges({ values: { ...(newer || s.predictions), submitted_at: undefined }, times: newer?.times, floor: s.chosen || Date.parse(s.predictions?.submitted_at || 0), now: Date.now() + s.serverAhead * 3600e3, changes: data.changes });

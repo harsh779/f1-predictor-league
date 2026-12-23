@@ -20,7 +20,7 @@ test('two devices and a bad line: the last choice counts', { timeout: 60_000 }, 
     for (let seed = 1; seed <= Number(process.env.STORIES || 80); seed += 1) {
         const roll = dice(seed); const any = list => list[Math.floor(roll() * list.length)];
         const app = await startApp(); let open_ = true; const stop = async () => { if (open_) { open_ = false; await app.stop(); } }; t.after(stop); app.world.now -= 3 * 24 * HOUR;
-        Date.now = () => app.world.now; setServerTime(null);
+        Date.now = () => app.world.now; setServerTime(new Date(app.world.now));
         const ann = await app.addPlayer('Ann'); await app.call('POST', '/api/play', { as: ann, body: {} });
         if (roll() < 0.5) await app.post('/predict', PICKS, { as: ann });
         const fields = ['p1', 'p2', 'p3', 'w_race_loser']; const truth = {}; const story = [];
@@ -68,7 +68,7 @@ test('two devices and a bad line: the last choice counts', { timeout: 60_000 }, 
             if (roll() < 0.1 && device.online) { story.push(`${device.name} chooses again before the first answer`); const next = any(GRID).name; at(device).set(field, next); device.view[field] = next; truth[field] = next; tick(); await flush(device, any(['fine', 'lost'])); }
         }
         await deliver();
-        for (const { body } of stuck) { overtaken += 1; tick(); assert.equal((await app.call('POST', '/predict', { as: ann, body })).status, 200); }
+        for (const { body } of stuck) { overtaken += 1; tick(); assert.equal((await app.call('POST', '/predict', { as: ann, body })).status, 409); }
         for (const device of [...devices, ...devices]) { tick(); await open(device, true); }
         const { values } = await server();
         assert.deepEqual(values, truth, `seed ${seed}\n${story.join('\n')}`);

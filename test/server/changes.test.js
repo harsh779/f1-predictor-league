@@ -66,7 +66,7 @@ test('a submission counts from the moment it was pressed, whichever request arri
     // Pressed earlier, arrived later: nothing changes, not even the log that picks are restored from.
     const [before, log] = [await draft(), await app.db.all('SELECT id FROM prediction_log')];
     const late = await app.post('/predict', { ...PICKS, p1: PICKS.p2, p2: PICKS.p1, race_slug: 'race-1', chosen_at: pressed + 100 }, { as: ann });
-    assert.deepEqual([late.status, late.json.submitted.p1, late.json.picks.p1], [200, PICKS.p1, 'Lance Stroll']);
+    assert.deepEqual([late.status, late.json.code], [409, 'OVERTAKEN']);
     assert.equal((await app.get('/api/my-prediction', { as: ann })).json.p1, PICKS.p1);
     assert.deepEqual([await draft(), await app.db.all('SELECT id FROM prediction_log')], [before, log]);
     // A cleared pick is a choice as well, and nonsense counts as now.

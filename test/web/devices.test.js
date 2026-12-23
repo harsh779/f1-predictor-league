@@ -107,6 +107,27 @@ test('two devices of one person in Chrome', { skip: !chromium && 'playwright-cor
     assert.deepEqual(phone.problems, []); await phone.context().close();
   });
 
+  await t.test('the phone clock is set back while the app is open: the new picks are submitted all the same', async () => {
+    const [,,,,,, me] = players; const full = picksFor(me, calendar[0]); const used = new Set(['p1', 'p2', 'p3', 'p10', 'p11', 'p21', 'p22'].map(id => full[id]));
+    await app.post('/predict', full, { as: me }); const phone = await device(me);
+    const [first, second, third] = ['George Russell', 'Lando Norris', 'Max Verstappen', 'Charles Leclerc', 'Lewis Hamilton', 'Oscar Piastri', 'Carlos Sainz', 'Pierre Gasly', 'Esteban Ocon', 'Oliver Bearman', 'Liam Lawson'].filter(name => !used.has(name));
+    await choose(phone, 'p1', first); await phone.getByRole('button', { name: 'Submit changes' }).click(); await phone.getByText(/^Submitted \d/).waitFor();
+    const [message, bar] = [await phone.locator('.toast').boundingBox(), await phone.locator('.submit-bar').boundingBox()]; assert.ok(message.y + message.height <= bar.y, 'the message does not cover the button');
+    await phone.evaluate(() => { const real = Date.now; Date.now = () => real() - 600_000; });
+    await choose(phone, 'p2', second); await phone.getByRole('button', { name: 'Submit changes' }).click();
+    await phone.waitForFunction(() => document.querySelector('.submit-bar button').textContent === 'Submitted');
+    assert.equal((await stored(me, '/api/my-prediction')).p2, second);
+    // A hanging request that a newer submission overtook is refused, and the phone says so.
+    await phone.route('**/predict', async route => { await new Promise(resolve => setTimeout(resolve, 2000)); await route.continue().catch(() => {}); });
+    await choose(phone, 'p2', third); await phone.getByRole('button', { name: 'Submit changes' }).click(); await phone.waitForTimeout(500);
+    assert.equal((await app.post('/predict', full, { as: me })).status, 200); // the laptop
+    await phone.getByText(/Newer picks were submitted already/).waitFor();
+    await phone.waitForFunction(name => document.querySelector('#pick-p2')?.textContent.includes(name), full.p2);
+    assert.equal((await stored(me, '/api/my-prediction')).p2, full.p2);
+    assert.equal(await phone.locator('.submit-bar button').innerText(), 'Submitted');
+    assert.deepEqual(phone.problems, []); await phone.context().close();
+  });
+
   await t.test('leaving and coming back while a submission is on its way keeps the last choice', async () => {
     const [,,,,, me] = players; const full = picksFor(me, calendar[0]); await app.post('/predict', full, { as: me });
     const phone = await device(me); const used = new Set(['p1', 'p2', 'p3', 'p10', 'p11', 'p21', 'p22'].map(id => full[id]));

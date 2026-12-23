@@ -1,5 +1,5 @@
 import { device } from './api.js';
-import { serverTime } from './format.js';
+import { serverTime, wall } from './format.js';
 
 /**
  * Changes made on this device that may not have reached the server, each with its moment. They are shown on top of what
@@ -17,7 +17,7 @@ export function unsentChanges(key) {
   };
   return {
     any: () => Object.keys(all()).length > 0,
-    set(id, value) { put({ ...all(), [id]: { value: value || null, at: Date.now() } }); },
+    set(id, value) { put({ ...all(), [id]: { value: value || null, at: wall() } }); },
     /** The request body. Keep it for `arrived`. */
     toSend: () => Object.fromEntries(Object.entries(all()).map(([id, { value, at }]) => [id, { value, at: serverTime(at), key: at }])),
     /** These were answered. A choice made since then stays. */
