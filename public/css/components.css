@@ -83,7 +83,7 @@
 
 .toasts { position: fixed; z-index: 40; right: 20px; bottom: calc(var(--tabbar) + 20px); display: grid; gap: 8px; width: min(400px, calc(100vw - 32px)); pointer-events: none; }
 /* Above the bar with the Submit button, which people may want to press again. */
-body:has(.submit-bar) .toasts { bottom: calc(var(--tabbar) + 24px + 5.5rem); }
+body:has(.submit-bar) .toasts { bottom: calc(var(--tabbar) + 24px + 6.25rem); }
 .toast { pointer-events: auto; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 13px 16px; border-radius: 14px; background: var(--btn); color: var(--btn-ink); font-weight: 600; box-shadow: 0 8px 24px var(--shade); }
 .toast-error { background: #b00400; color: #fff; } .toast-success { background: #0a662d; color: #fff; }
 .toast-action { background: var(--btn-ink); color: var(--btn); border: 0; border-radius: 16px; padding: 6px 14px; font-weight: 700; }
