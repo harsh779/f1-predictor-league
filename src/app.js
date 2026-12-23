@@ -84,7 +84,7 @@ function createApp(services) {
     app.use(express.static(PUBLIC, { setHeaders: res => res.set('Cache-Control', 'no-cache') }));
 
     // A pick counts from the moment it arrived, not from when slower checks finished.
-    app.use((req, _res, next) => { req.receivedAt = services.now(); next(); });
+    app.use((req, _res, next) => { req.receivedAt = services.now(); services.onRequest?.(); next(); });
     // Friends on one mobile network or at one party share an address. The board is ready-made, so it allows 125 of them.
     app.use('/api/live/board', limit(1500));
     app.use(['/api', '/predict'], limit(600, false, req => req.originalUrl.startsWith('/api/live/board')));

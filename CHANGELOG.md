@@ -32,7 +32,7 @@ session that introduced the practice and back-fills that day's commits.
 ### Changed
 - Faster: the app and its screens show what the device has at once and refresh in the background. Predict does too, and saves or submits only after the server has answered.
 - Predict no longer moves while it opens, or after a choice.
-- The server remembers what it read from the database until the same table is written, and keeps its database connection open.
+- The server remembers what it read from the database until the same table is written, and keeps its database connection in use while somebody is in the app.
 - Opening the app writes nothing, the other tabs get ready in the background, and coming back to the app keeps the place on the page.
 - A tap shows at once. Drafts are saved sooner, and saving or submitting needs one trip to the database.
 - The font comes with the app. No other server is asked before the first text.
