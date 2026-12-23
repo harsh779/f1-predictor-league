@@ -149,6 +149,7 @@ function formView(race, answer, signal, reload, ready, waiting) {
   // Requests do not wait for each other: a slow draft must never hold a submission until after the lock. The server
   // puts them in order by the moments they carry. Here only the answer to the newest request may change the screen.
   let turn = 0;
+  let chosenSince = null; // while a submission is on its way: what was chosen after the button was pressed
   const saveDraft = async keepalive => {
     clearTimeout(timer); timer = null;
     const mine = ++turn;
@@ -180,6 +181,7 @@ function formView(race, answer, signal, reload, ready, waiting) {
   const choose = (id, name) => {
     unsent.set(id, name);
     picks[id] = name;
+    if (chosenSince) chosenSince[id] = name;
     if (!waiting) send(); else say('Saved on this device. It will sync when the server answers.', 'warn');
     draw();
   };
@@ -207,8 +209,8 @@ function formView(race, answer, signal, reload, ready, waiting) {
     progressText.textContent = `${done} of ${ids.length} chosen`;
     progress.value = done;
     const upToDate = sent && same(sent, picks, ids);
-    submit.disabled = Boolean(waiting || upToDate);
-    submit.textContent = upToDate ? 'Submitted' : sent ? 'Submit changes' : 'Submit picks';
+    submit.disabled = Boolean(waiting || upToDate || chosenSince);
+    submit.textContent = chosenSince ? 'Submitting' : upToDate ? 'Submitted' : sent ? 'Submit changes' : 'Submit picks';
   };
 
   const form = h('form', { class: 'pick-form', on: { submit: async event => {
@@ -223,18 +225,21 @@ function formView(race, answer, signal, reload, ready, waiting) {
     await busy(submit, async () => {
       try {
         // Exactly what is on the screen now. Picks can still be changed while the request is on its way.
-        submit.textContent = 'Submitting';
+        chosenSince = {};
+        summary();
         turn += 1;
         const sending = { ...picks };
         const included = unsent.toSend();
         const answer = await post('/predict', { ...sending, race_slug: race.slug, chosen_at: serverTime(Date.now()) });
         turn += 1;
         notBefore(answer.submitted_at);
-        sent = sending;
+        sent = only(answer.submitted, ids);
         unsent.arrived(included);
-        remember('/api/my-prediction', { ...sending, season: race.season, race_slug: race.slug, submitted_at: answer.submitted_at });
-        Object.assign(picks, only(unsent.over(only(answer.picks, ids)), ids));
-        if (same(sending, picks, ids)) {
+        remember('/api/my-prediction', { ...sent, season: race.season, race_slug: race.slug, submitted_at: answer.submitted_at });
+        // The draft with a later choice may have been answered already, and may be missing in this answer.
+        Object.assign(picks, only(unsent.over({ ...only(answer.picks, ids), ...chosenSince }), ids));
+        chosenSince = null;
+        if (same(sent, picks, ids)) {
           say(`Submitted ${time(new Date())}`, 'ok');
           toast('Your picks are in. You can change them until the lock.', { kind: 'success' });
         } else {
@@ -244,6 +249,7 @@ function formView(race, answer, signal, reload, ready, waiting) {
           toast('Your picks are in, without the change made after you pressed Submit. Submit again to include it.', { kind: 'error' });
         }
       } catch (error) {
+        chosenSince = null;
         toast(error.message, { kind: 'error' });
         say('Not submitted', 'warn');
         if (error.status === 403 || error.code === 'RACE_CHANGED') reload(); else if (unsent.any()) send();

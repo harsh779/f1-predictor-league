@@ -7,7 +7,7 @@ module.exports = {
         await tx.run('ALTER TABLE drafts ADD COLUMN changed TEXT');
         await tx.run('ALTER TABLE season_picks ADD COLUMN changed TEXT');
         // When the player pressed the button, which can be long before the request arrived.
-        await tx.run('ALTER TABLE predictions ADD COLUMN chosen_at TEXT');
+        await tx.run('ALTER TABLE predictions ADD COLUMN chosen_at INTEGER');
         return 'every pick knows when it was changed';
     }
 };

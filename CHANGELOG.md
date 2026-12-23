@@ -33,6 +33,7 @@ session that introduced the practice and back-fills that day's commits.
 - Admin can remove a player. Past seasons keep the name, everything personal is deleted.
 
 ### Fixed
+- Merging two late joiners who both missed the same race keeps one missed-race penalty. Before, both were deleted and the player stood too high.
 - With two devices the last choice of every pick counts, also on a bad line. Before, an old copy on one device could replace newer picks from another. Two open devices now also learn from each other.
 - A pick changed while a submission is on its way is kept as a draft, and a slow connection for drafts never delays a submission.
 - Champion picks made on a slow line are saved, also when the screen is left at once.

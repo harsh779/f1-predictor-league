@@ -36,6 +36,16 @@ test('single changes go over the newest picks, also when an administrator import
     for (const changes of [[], 'x', { p1: 5 }, { p1: { value: {} } }, { nonsense: { value: 'x' } }, { __proto__: { value: 'x' } }]) assert.ok((await change(changes)).status < 500);
 });
 
+test('merging two late joiners who both missed a race keeps one penalty of each kind', async t => {
+    const app = await startApp(); t.after(app.stop);
+    const admin = await app.addPlayer('Admin', { admin: true }); const one = await app.addPlayer('One'); const two = await app.addPlayer('Two');
+    for (const { id } of [one, two]) for (const [kind, score] of [['no_submission', -55], ['new_joiner', -102]]) {
+        await app.db.run("INSERT INTO score_entries (season, player_id, kind, round, race_slug, race_name, score, exact, created_at) VALUES ((SELECT MAX(season) FROM seasons), ?, ?, 4, 'race-4', 'Race 4', ?, 0, '2027-01-01')", [id, kind, score]);
+    }
+    const { status, text } = await app.post('/api/admin/merge-driver', { sourceId: one.id, targetId: two.id }, { as: admin }); assert.equal(status, 200, text);
+    assert.deepEqual((await app.db.all('SELECT player_id, kind, score FROM score_entries ORDER BY score')).map(row => ({ ...row })), [{ player_id: two.id, kind: 'new_joiner', score: -102 }, { player_id: two.id, kind: 'no_submission', score: -55 }]);
+});
+
 test('a submission counts from the moment it was pressed, whichever request arrives first', async t => {
     const app = await startApp(); t.after(app.stop);
     const ann = await app.addPlayer('Ann'); await app.post('/api/play', {}, { as: ann });
@@ -53,6 +63,12 @@ test('a submission counts from the moment it was pressed, whichever request arri
     await submit(pressed + 2000); assert.ok(!(await draft())?.p1, 'nothing newer is left');
     await change({ p1: { value: 'Lance Stroll', at: pressed + 1500 } }); assert.ok(!(await draft())?.p1);
     await change({ p1: { value: 'Lance Stroll', at: pressed + 2500 } }); assert.equal((await draft()).p1, 'Lance Stroll');
+    // Pressed earlier, arrived later: nothing changes, not even the log that picks are restored from.
+    const [before, log] = [await draft(), await app.db.all('SELECT id FROM prediction_log')];
+    const late = await app.post('/predict', { ...PICKS, p1: PICKS.p2, p2: PICKS.p1, race_slug: 'race-1', chosen_at: pressed + 100 }, { as: ann });
+    assert.deepEqual([late.status, late.json.submitted.p1, late.json.picks.p1], [200, PICKS.p1, 'Lance Stroll']);
+    assert.equal((await app.get('/api/my-prediction', { as: ann })).json.p1, PICKS.p1);
+    assert.deepEqual([await draft(), await app.db.all('SELECT id FROM prediction_log')], [before, log]);
     // A cleared pick is a choice as well, and nonsense counts as now.
     await change({ p1: { value: null, at: pressed + 3000 } }); assert.ok(!(await submit(pressed + 2600)).json.picks.p1);
     for (const chosen of ['x', null, {}, -1e300, 1e300]) assert.ok((await submit(chosen)).status < 500, String(chosen));

@@ -212,9 +212,11 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
                                         ON a.season = b.season AND a.race_slug = b.race_slug
                                         WHERE a.player_id = ? AND b.player_id = ? AND a.kind IN ('prediction', 'imported') AND b.kind IN ('prediction', 'imported')`, [source, target]);
             if (clash) throw new AppError(409, 'MERGE_CONFLICT', `Both players have a scored entry for ${clash.race_name}.`);
-            // A real score replaces the other record's missed-round penalty for the same race.
+            // A real score replaces the other record's missed-round penalty for the same race. Of two such penalties one stays:
+            // the late joiner penalty carries the same race, but it is not a result.
             const dropPenalties = (from, keep) => tx.run(`DELETE FROM score_entries WHERE player_id = ? AND kind = 'no_submission'
-                AND EXISTS (SELECT 1 FROM score_entries k WHERE k.player_id = ? AND k.season = score_entries.season AND k.race_slug = score_entries.race_slug)`, [from, keep]);
+                AND EXISTS (SELECT 1 FROM score_entries k WHERE k.player_id = ? AND k.season = score_entries.season AND k.race_slug = score_entries.race_slug
+                    AND k.kind IN ('prediction', 'imported', 'no_submission'))`, [from, keep]);
             await dropPenalties(target, source);
             await dropPenalties(source, target);
             // Of two late joiner penalties in one season only the earlier one can be right.

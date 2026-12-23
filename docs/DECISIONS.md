@@ -187,7 +187,7 @@ After changing data by hand, for example with `scripts/restore-backup.js`, resta
 
 **The server decides which choice of a pick is the newest** (`src/changes.js`). A device sends only what was changed, with the moment of each change, and keeps it until an answer comes (`public/js/unsent.js`). Rejected on the same day, each after a review found a way to lose picks: keeping the whole set on the device, and letting the device guess what another device did. `test/stress/devices.test.js` plays random stories of two devices on a bad line; the last choice of every pick must count.
 
-**A submission counts from the moment the button was pressed** (`predictions.chosen_at`). It always counts as a whole, and picks chosen after that moment stay as a draft over it, whichever request arrives first. This happens in one transaction. Rejected after a review: letting the form wait for its drafts before it submits. A slow draft could then hold a submission until after the lock.
+**A submission counts from the moment the button was pressed** (`predictions.chosen_at`). It always counts as a whole, and picks chosen after that moment stay as a draft over it, whichever request arrives first. Of two submissions the one pressed last counts, because a hanging request can arrive after a newer one. This happens in one transaction. Rejected after a review: letting the form wait for its drafts before it submits. A slow draft could then hold a submission until after the lock.
 
 **A failed read is never the server's answer.** The form then stays open for choosing, sends nothing, and asks again until the server can say what it has.
 

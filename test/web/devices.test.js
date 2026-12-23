@@ -91,6 +91,22 @@ test('two devices of one person in Chrome', { skip: !chromium && 'playwright-cor
     assert.deepEqual(phone.problems, []); await phone.context().close();
   });
 
+  await t.test('while a submission is on its way the button waits, and a change that was already saved stays on the screen', async () => {
+    const [,,,,,, me] = players; const full = picksFor(me, calendar[0]); await app.post('/predict', full, { as: me });
+    const phone = await device(me); const used = new Set(['p1', 'p2', 'p3', 'p10', 'p11', 'p21', 'p22'].map(id => full[id]));
+    const [first, second] = ['George Russell', 'Lando Norris', 'Max Verstappen', 'Charles Leclerc', 'Lewis Hamilton', 'Oscar Piastri', 'Carlos Sainz', 'Pierre Gasly', 'Esteban Ocon', 'Oliver Bearman', 'Liam Lawson'].filter(name => !used.has(name));
+    // The server answers the submission first, but this answer reaches the phone last.
+    await phone.route('**/predict', async route => { const response = await route.fetch(); await new Promise(resolve => setTimeout(resolve, 2500)); await route.fulfill({ response }).catch(() => {}); });
+    await choose(phone, 'p1', first); await phone.getByRole('button', { name: 'Submit changes' }).click(); await choose(phone, 'p2', second);
+    assert.equal(await phone.locator('.submit-bar button').isDisabled(), true); assert.equal(await phone.locator('.submit-bar button').innerText(), 'Submitting');
+    await phone.getByText(/without the change made after/).waitFor();
+    assert.match(await phone.innerText('#pick-p2'), new RegExp(second)); assert.equal(await phone.locator('.submit-bar button').innerText(), 'Submit changes');
+    assert.equal((await stored(me, '/api/draft-picks')).p2, second);
+    await phone.unrouteAll({ behavior: 'ignoreErrors' }); await phone.getByRole('button', { name: 'Submit changes' }).click(); await phone.getByText(/^Submitted \d/).waitFor();
+    assert.equal((await stored(me, '/api/my-prediction')).p2, second);
+    assert.deepEqual(phone.problems, []); await phone.context().close();
+  });
+
   await t.test('leaving and coming back while a submission is on its way keeps the last choice', async () => {
     const [,,,,, me] = players; const full = picksFor(me, calendar[0]); await app.post('/predict', full, { as: me });
     const phone = await device(me); const used = new Set(['p1', 'p2', 'p3', 'p10', 'p11', 'p21', 'p22'].map(id => full[id]));
