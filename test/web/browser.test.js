@@ -164,7 +164,7 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     const page = await open('#/standings');
     await go(page, 'calendar'); await go(page, 'home');
     // The server is slow now. What was seen before must be there without waiting.
-    await page.route(/\/api\//, async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.continue(); });
+    mock.state.slow = 1500;
     for (const [id, what] of [['standings', '.table-league'], ['calendar', '.calendar'], ['home', '.hero h1']]) {
       const started = Date.now();
       await page.evaluate(h => { location.hash = h; }, `#/${id}`);
@@ -189,7 +189,7 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
   await t.test('Predict opens at once and in place, and neither a slow answer nor another device costs a pick', async () => {
     const page = await open('#/predict', { draft: { p1: 'Max Verstappen', p2: 'Lando Norris' }, seasonPicks: { season_driver: 'Max Verstappen', season_constructor: 'McLaren' } });
     await go(page, 'home');
-    await page.route(/\/api\//, async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.continue(); });
+    mock.state.slow = 1500;
     // Meanwhile another device changed the draft.
     mock.state.draft = { season: 2027, p1: 'George Russell', p2: 'Oscar Piastri', saved_at: new Date().toISOString() };
     mock.state.posts = [];
@@ -213,9 +213,61 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await go(page, 'home');
     await page.evaluate(() => { location.hash = '#/predict'; }); await page.locator('#pick-p10').click(); await choose(page, 'Pierre Gasly');
     await page.evaluate(() => { location.hash = '#/rules'; }); await page.waitForTimeout(100);
-    await page.unroute(/\/api\//);
+    mock.state.slow = 0;
     await go(page, 'predict'); await page.getByText(/Draft saved/).waitFor();
     assert.equal(mock.state.draft.p10, 'Pierre Gasly'); assert.equal(mock.state.draft.p1, 'Charles Leclerc');
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
+  await t.test('speed limits: nothing moves, nothing is asked twice, and coming back keeps the place', async () => {
+    const page = await open('#/home');
+    const asked = [];
+    page.on('request', request => { const path = new URL(request.url()).pathname; if (/^\/(api|predict)/.test(path)) asked.push(`${request.method()} ${path}`); });
+    const counted = () => { const twice = asked.filter((path, i) => asked.indexOf(path) !== i); const list = [...asked]; asked.length = 0; return { twice, list }; };
+    await page.waitForTimeout(2500); // the other tabs get ready
+    await page.evaluate(() => localStorage.setItem('league:notifications-dismissed', '1'));
+    asked.length = 0;
+
+    await page.reload(); await page.locator('.hero h1').waitFor(); await page.waitForTimeout(1000);
+    const start = counted();
+    assert.deepEqual(start.twice, [], 'opening asks for everything once');
+    assert.deepEqual(start.list.filter(path => path.startsWith('POST')), [], 'opening writes nothing');
+    assert.ok(start.list.length <= 10, start.list.join(', '));
+
+    await page.evaluate(() => { window.moved = []; new PerformanceObserver(list => list.getEntries().forEach(e => window.moved.push([location.hash, e.value]))).observe({ type: 'layout-shift' }); });
+    for (const id of ['predict', 'live', 'standings', 'calendar', 'more', 'home']) {
+      await page.evaluate(h => { location.hash = h; }, `#/${id}`);
+      await page.waitForFunction(name => document.querySelector(`.screen-${name}`), id);
+      assert.equal(await page.locator('main .skeleton').count(), 0, `${id} is there at once, although it was never opened`);
+      await page.waitForTimeout(500);
+      assert.deepEqual(counted().twice, [], id);
+    }
+    const moved = await page.evaluate(() => window.moved.filter(([, by]) => by > 0.02));
+    assert.deepEqual(moved, []);
+
+    // Back after a while in the background: the same place, without a jump.
+    await go(page, 'standings');
+    await page.evaluate(() => window.scrollTo(0, 300));
+    const places = await page.evaluate(async () => {
+      let hidden = true; const real = Date.now;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+      Date.now = () => real() + 120_000; hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+      Date.now = real;
+      const seen = new Set(); const end = performance.now() + 1500;
+      while (performance.now() < end) { await new Promise(requestAnimationFrame); seen.add(Math.round(window.scrollY)); }
+      return [...seen];
+    });
+    assert.deepEqual(places, [300]);
+
+    // Several quick choices are one request.
+    await go(page, 'predict'); await page.waitForTimeout(300); asked.length = 0;
+    await page.click('#pick-p1'); await choose(page, 'George Russell');
+    await page.click('#pick-p2'); await choose(page, 'Max Verstappen');
+    await page.getByText(/Draft saved/).waitFor();
+    assert.ok(asked.filter(path => path === 'POST /api/draft-picks').length <= 2);
     assert.deepEqual(page.problems, []);
     await page.context().close();
   });

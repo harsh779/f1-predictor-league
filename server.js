@@ -38,6 +38,8 @@ async function main() {
     ];
     // Free hosting sleeps without visitors, which would stop scoring and reminders.
     if (config.production) stops.push(repeat('keep awake', () => fetch(`${config.appUrl}/healthz`, { signal: AbortSignal.timeout(20_000) }), { everyMs: 6 * MINUTE }));
+    // A quiet connection is closed on the way. In use it stays open, and nobody waits for a new one.
+    if (config.production) stops.push(repeat('database connection', () => db.get('SELECT 1 AS ok'), { everyMs: 25_000, maxRetryMs: MINUTE }));
     if (backupDb) stops.push(job('independent backup', () => services.backup.run('scheduled'), { everyMs: 6 * 60 * MINUTE, retryMs: 5 * MINUTE, firstMs: 30_000 }));
 
     const server = createApp(services).listen(config.port, () => {

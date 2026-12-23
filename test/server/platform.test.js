@@ -205,27 +205,51 @@ test('the board is fresh, says when Formula 1 is silent, and asks many viewers t
     app.world.now = start - 5 * 60_000; assert.equal((await board()).nextMs, 10_000, 'just before a session');
 });
 
-test('answers are remembered until something is written, never across a write, and not right after a start', async () => {
+test('answers are remembered until their table is written, never across a write, and not right after a start', async () => {
     const { rememberReads } = require('../../src/db');
     let clock = 0; let trips = 0; let value = 'old'; let hold = null;
     const memory = rememberReads({ now: () => clock, startsAt: 100, all: async () => { trips += 1; const seen = value; if (hold) await hold; return [{ value: seen }]; } });
-    const ask = async () => (await memory.cached.get('SELECT ?', [1])).value;
+    const sql = 'SELECT d.x FROM drafts d JOIN players p ON p.id = d.id WHERE d.id = ?';
+    const ask = async () => (await memory.cached.get(sql, [1])).value;
+    const write = (text, work = async () => {}) => memory.writes(async list => { list.push(text); await work(); });
     await ask(); await ask();
     assert.equal(trips, 2, 'the process that is being replaced may still write');
     clock = 200;
-    await ask(); (await memory.cached.get('SELECT ?', [1])).value = 'changed by the caller'; assert.equal(await ask(), 'old');
+    await ask(); (await memory.cached.get(sql, [1])).value = 'changed by the caller'; assert.equal(await ask(), 'old');
     assert.equal(trips, 3);
-    // Read before the write, answered after it: must not be remembered.
+    await write('INSERT INTO f1_meta (key) VALUES (1)'); await write('INSERT INTO prediction_log (a) VALUES (1)'); await ask();
+    assert.equal(trips, 3, 'other tables do not matter');
+    for (const text of ['INSERT INTO drafts (a) VALUES (1)', 'UPDATE OR IGNORE drafts SET a = 1', 'update players set a = 1', 'DELETE FROM "players"', 'ALTER TABLE seasons ADD x', 'WITH a AS (SELECT 1) UPDATE seasons SET x = 1']) {
+        const before = trips; await ask(); await write(text); await ask(); assert.equal(trips, before + 1, text);
+    }
+    // Everybody who asks at the same time shares one trip.
+    await write('DELETE FROM drafts'); let before = trips;
+    await Promise.all([ask(), ask(), ask()]); assert.equal(trips, before + 1);
+    // Read before the write, answered after it: must not be remembered, nor handed to who asks after the write.
+    await write('DELETE FROM drafts');
     let release; hold = new Promise(resolve => { release = resolve; });
-    await memory.writes(async () => {});
     const early = ask();
-    await memory.writes(async () => { value = 'new'; });
-    release(); hold = null;
-    assert.equal(await early, 'old'); assert.equal(await ask(), 'new');
+    await write('UPDATE drafts SET x = 1', async () => { value = 'new'; });
+    const late = ask(); release(); hold = null;
+    assert.equal(await early, 'old'); assert.equal(await late, 'new'); assert.equal(await ask(), 'new');
     // Read while a write is under way that fails half way.
-    await memory.writes(async () => { await ask(); value = 'newer'; throw new Error('lost'); }).catch(() => {});
+    await write('UPDATE drafts SET x = 1', async () => { await ask(); value = 'newer'; throw new Error('lost'); }).catch(() => {});
     assert.equal(await ask(), 'newer');
-    const before = trips; clock += 60 * 60_000; await ask(); assert.equal(trips, before + 1, 'an hour at most');
+    before = trips; clock += 12 * 60 * 60_000; await ask(); assert.equal(trips, before + 1, 'half a day at most');
+});
+
+test('the database connection stays open while nobody asks', async t => {
+    const http = require('http'); const { openDatabase } = require('../../src/db');
+    let connections = 0;
+    const server = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.setHeader('content-type', 'application/json'); res.setHeader('connection', 'keep-alive'); /* without a hint how long, like the real one */ res.end(req.url === '/v3-protobuf' ? '' : JSON.stringify({ baton: null, base_url: null, results: [{ type: 'ok', response: { type: 'execute', result: { cols: [{ name: 'ok' }], rows: [[{ type: 'integer', value: '1' }]], affected_row_count: 0, last_insert_rowid: null } } }, { type: 'ok', response: { type: 'close' } }] })); }); });
+    server.keepAliveTimeout = 60_000; server.on('connection', () => { connections += 1; });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => { server.closeAllConnections(); server.close(); });
+    const db = openDatabase({ url: `http://127.0.0.1:${server.address().port}` }); t.after(() => db.close());
+    assert.deepEqual(await db.get('SELECT 1 AS ok'), { ok: 1 });
+    const used = connections;
+    await new Promise(resolve => setTimeout(resolve, 5500)); // Node alone gives up after four seconds
+    await db.get('SELECT 1 AS ok');
+    assert.equal(connections, used);
 });
 
 test('showing the league again asks the database nothing', async t => {
@@ -240,4 +264,21 @@ test('showing the league again asks the database nothing', async t => {
     assert.ok(cached);
     const again = []; for (const path of paths) again.push((await app.get(path, { as: ann })).json);
     assert.deepEqual(again, first); assert.equal(trips, 0, asked.join('; '));
+});
+
+test('trips to the database: none to open the app again, one to save or submit', async t => {
+    const app = await startApp(); t.after(app.stop);
+    const ann = await app.addPlayer('Ann');
+    const { PICKS } = require('./helpers');
+    await app.post('/predict', PICKS, { as: ann });
+    let trips = 0;
+    for (const name of ['get', 'all', 'run', 'batch', 'transaction']) { const real = app.db[name]; app.db[name] = (...args) => { trips += 1; return real(...args); }; }
+    const cost = async work => { const before = trips; const answer = await work(); assert.equal(answer.status, 200, answer.text); return trips - before; };
+    const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } };
+    const start = () => app.post('/api/push/subscribe', { subscription }, { as: ann });
+    await start(); await start();
+    assert.equal(await cost(start), 0, 'a known device writes nothing');
+    assert.equal(await cost(() => app.post('/api/draft-picks', PICKS, { as: ann })), 1);
+    assert.equal(await cost(() => app.post('/predict', PICKS, { as: ann })), 1);
+    assert.equal((await app.get('/api/my-prediction', { as: ann })).json.p1, PICKS.p1);
 });

@@ -30,8 +30,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             {
                 sql: 'INSERT INTO prediction_log (season, race_slug, player_id, round, picks, source, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
                 args: [season, race.slug, playerId, race.round, text, source, at]
-            },
-            joinStatement(playerId)
+            }
         ];
     }
 
@@ -59,7 +58,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
         await db.batch([
             // Replaced picks stay in prediction_log.
             ...(replace ? [{ sql: 'DELETE FROM predictions WHERE season = ? AND race_slug = ?', args: [season, race.slug] }] : []),
-            ...prepared.flatMap(({ picks }, index) => pickStatements(race, playerIds[index], picks, source))
+            ...prepared.flatMap(({ picks }, index) => [...pickStatements(race, playerIds[index], picks, source), joinStatement(playerIds[index])])
         ]);
         return prepared.length;
     }
@@ -69,7 +68,8 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
     /** Players of this season. Nobody becomes one without saying so, because every race then counts. */
     const isPlaying = async (playerId, from = db) => Boolean(await from.get('SELECT 1 AS yes FROM entrants WHERE season = ? AND player_id = ?', [season, playerId]));
     async function requirePlaying(playerId) {
-        if (!await isPlaying(playerId)) throw new AppError(409, 'NOT_PLAYING', 'Confirm first that you want to play this season.');
+        // A remembered yes is enough: nobody stops playing without a write. A no is asked again.
+        if (!await isPlaying(playerId, db.cached) && !await isPlaying(playerId)) throw new AppError(409, 'NOT_PLAYING', 'Confirm first that you want to play this season.');
     }
 
     return {

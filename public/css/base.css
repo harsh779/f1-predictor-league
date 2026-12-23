@@ -69,3 +69,6 @@ main { display: block; max-width: 1220px; margin: 0 auto; padding: 28px 20px 60p
   .tabbar a[aria-current] { color: var(--accent); font-weight: 700; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; } }
+/* A press shows at once, and is not held back to see whether a second one follows. */
+a, button, summary, label, input, select { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+:is(.btn, .icon-btn, .text-btn, .pick, .option, .menu-row, .tabbar a, .segments a, .choices label, summary):active { opacity: .55; }

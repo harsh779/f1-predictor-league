@@ -32,7 +32,9 @@ session that introduced the practice and back-fills that day's commits.
 ### Changed
 - Faster: the app and its screens show what the device has at once and refresh in the background. Predict does too, and saves or submits only after the server has answered.
 - Predict no longer moves while it opens, or after a choice.
-- The server remembers what it read from the database until something is written.
+- The server remembers what it read from the database until the same table is written, and keeps its database connection open.
+- Opening the app writes nothing, the other tabs get ready in the background, and coming back to the app keeps the place on the page.
+- A tap shows at once. Drafts are saved sooner, and saving or submitting needs one trip to the database.
 - The font comes with the app. No other server is asked before the first text.
 - Install the app shows the exact buttons of the phone's browser, step by step. Where the browser allows it, as on Android, it installs with one tap.
 - Standings, calendar and live data need a sign-in.

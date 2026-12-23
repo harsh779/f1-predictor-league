@@ -31,6 +31,9 @@ function createPush({ db, config, players, send = webpush.sendNotification, log 
         const valid = url && url.protocol === 'https:' && !url.port && SERVICES.test(url.hostname) && endpoint.length <= 1000
             && /^[\w-]{80,100}={0,2}$/.test(p256dh || '') && /^[\w-]{16,30}={0,2}$/.test(auth || '');
         if (!valid) throw new AppError(400, 'INVALID_SUBSCRIPTION', 'This browser sent an unusable notification address.');
+        // Devices tell their address at every start. Nearly always it is the known one.
+        const known = await db.cached.get('SELECT player_id, p256dh, auth FROM push_subscriptions WHERE endpoint = ?', [endpoint]);
+        if (known?.player_id === playerId && known.p256dh === p256dh && known.auth === auth) return;
         // A shared device belongs to whoever signed in last.
         await db.run(`INSERT INTO push_subscriptions (endpoint, player_id, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)
                       ON CONFLICT(endpoint) DO UPDATE SET player_id = excluded.player_id, p256dh = excluded.p256dh, auth = excluded.auth`,

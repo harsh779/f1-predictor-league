@@ -51,6 +51,9 @@ export function askForPicks(signal, { saved = false } = {}) {
   return asked;
 }
 
+export const leaderboardPath = (season = state.config.season) => `/api/season-leaderboard?season=${season}`;
+export const progressPath = (season = state.config.season) => `/api/season-progress?season=${season}`;
+
 export const teamByName = name => {
   const key = simplify(name);
   return state.config?.teams.find(team => simplify(team.name) === key)

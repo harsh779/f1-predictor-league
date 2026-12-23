@@ -2,9 +2,9 @@ import { h, fill } from '../dom.js';
 import { get, getSaved } from '../api.js';
 import { driverByName, myPicks, nextRace, safeColor, simplify, state } from '../state.js';
 import { dressedFor } from '../theme.js';
-import { dateTime, plural, shortRace, surname, time } from '../format.js';
+import { dateTime, now, plural, shortRace, surname, time } from '../format.js';
 import { band, card, chevron, emptyState, errorState, load, pageHead, shared, skeleton, teamBar, tyre } from '../ui.js';
-import { classification, fetchResult, openResult, sessionName, weekends } from '../results.js';
+import { classification, lastResult, openResult, sessionName, weekends } from '../results.js';
 import { openLiveDriver, radioItem } from '../telemetry.js';
 
 const LIVE_MS = 5000; // the server usually asks for less
@@ -35,6 +35,15 @@ export default {
     root.append(top, card('Session results', past));
     load(past, signal, ({ saved }) => (saved ? getSaved('/api/live/results', { saved }) : results()), pastSessions, { instant: true });
 
+    let idle = null;
+    const drawIdle = facts => { const stamp = JSON.stringify(facts); if (stamp !== idle || mode !== null) fill(top, idleView(facts)); idle = stamp; };
+    // Between sessions nothing is measured, so what this device has can be shown while the server is asked.
+    nextRace(signal, { saved: true }).then(async race => {
+      const quiet = Object.values(race.sessions || {}).filter(Boolean).every(at => Math.abs(new Date(at) - now()) > 4 * 3600e3);
+      const facts = quiet && race.nextSession && await idleFacts(race.nextSession, () => getSaved('/api/live/results', { saved: true }), signal, true);
+      if (facts?.data && mode === null && !signal.aborted) drawIdle(facts);
+    }).catch(() => {});
+
     let timer; let mode = null; let feeds = null; let last = null; let failures = 0; let running = null;
     const tick = async () => {
       clearTimeout(timer);
@@ -54,9 +63,9 @@ export default {
           if (mode !== 'live') { feeds = liveLayout(signal); fill(top, feeds.el); }
           feeds.update(board);
         } else if (mode !== 'idle') {
-          const idle = await idleView(board, results, signal);
+          const facts = await idleFacts(board.nextSession, results, signal);
           if (mine !== running) return;
-          fill(top, idle);
+          drawIdle(facts);
         }
         mode = isLive ? 'live' : 'idle';
       } catch (error) {
@@ -75,15 +84,14 @@ export default {
   }
 };
 
-async function idleView(board, results, signal) {
-  const next = board.nextSession;
+/** What to show without a session: the next one and the last result. */
+async function idleFacts(next, results, signal, saved = false) {
+  return { next, ...await lastResult(await results().catch(() => []), signal, saved) };
+}
+
+function idleView({ next, session, data }) {
   const head = pageHead('Live', next ? `Next: ${next.label}, ${dateTime(next.time)}` : 'No session is running.');
-  const latest = list(await results().catch(() => [])).filter(r => r.date).sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  // Skip sessions saved without a classification, so the last real result shows.
-  for (const session of latest.slice(0, 4)) {
-    const data = await fetchResult(session.filename, signal).catch(() => null);
-    if (data?.results?.length) return [head, card(`Latest result: ${shortRace(session.meeting)}, ${sessionName(session)}`, classification(data, session.filename))];
-  }
+  if (data) return [head, card(`Latest result: ${shortRace(session.meeting)}, ${sessionName(session)}`, classification(data, session.filename))];
   return [head, emptyState('Nothing to show yet', 'Timing appears here as soon as a session starts.')];
 }
 
