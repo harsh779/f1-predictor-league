@@ -6,6 +6,7 @@ const CACHE = `league-shell-${VERSION}`;
 const SHELL = [
   '/index.html', '/privacy.html', '/manifest.json',
   '/css/base.css', '/css/components.css', '/css/screens.css',
+  '/fonts/bricolage-latin.woff2', '/fonts/bricolage-latin-ext.woff2',
   '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
   '/icons/icon-maskable-512.png', '/icons/apple-touch-180.png', '/icons/badge-96.png',
   '/js/mode.js', '/js/app.js', '/js/api.js', '/js/dom.js', '/js/theme.js', '/js/progress.js', '/js/share.js', '/js/state.js', '/js/format.js',

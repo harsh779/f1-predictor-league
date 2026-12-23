@@ -18,9 +18,10 @@ export function errorState(error, retry) {
 /**
  * Loads data into an element: skeleton, then content, or an error with a retry button.
  * With `instant` the copy this device saved is shown at once, and only drawn again if the server's answer is different.
- * The loader gets `{ signal, saved }` to pass on. Not for forms: a second drawing would interrupt whoever is filling them in.
+ * The loader gets `{ signal, saved }` to pass on. A form also gives `refresh`: it takes the server's answer without being
+ * drawn again under the fingers of whoever is filling it in.
  */
-export async function load(el, signal, loader, render, { rows = 4, instant = false } = {}) {
+export async function load(el, signal, loader, render, { rows = 4, instant = false, refresh = null } = {}) {
   let shown = null;
   if (instant) {
     try {
@@ -34,12 +35,14 @@ export async function load(el, signal, loader, render, { rows = 4, instant = fal
   if (shown === null) fill(el, skeleton(rows));
   try {
     const data = await loader({ signal });
-    if (signal.aborted || JSON.stringify(data) === shown) return;
+    if (signal.aborted) return;
+    if (shown !== null && refresh) { refresh(data); return; }
+    if (JSON.stringify(data) === shown) return;
     fill(el, await render(data));
   } catch (error) {
     if (signal.aborted) return;
     if (!('status' in error)) console.error(error);
-    fill(el, errorState(error, () => load(el, signal, loader, render, { rows, instant })));
+    fill(el, errorState(error, () => load(el, signal, loader, render, { rows, instant, refresh })));
   }
 }
 

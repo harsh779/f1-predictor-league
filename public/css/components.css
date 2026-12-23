@@ -74,7 +74,7 @@
 .skeleton span:nth-child(even) { width: 78%; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
-.dialog { width: min(720px, calc(100vw - 24px)); max-height: min(88dvh, 900px); padding: 0; border: 0; border-radius: 20px; color: var(--text); background: var(--bg); box-shadow: 0 20px 60px var(--shade); }
+.dialog { width: min(720px, calc(100vw - 24px)); max-height: min(88dvh, 900px); overscroll-behavior: contain; padding: 0; border: 0; border-radius: 20px; color: var(--text); background: var(--bg); box-shadow: 0 20px 60px var(--shade); }
 .dialog-small { width: min(460px, calc(100vw - 24px)); } .dialog-wide { width: min(980px, calc(100vw - 24px)); }
 .dialog::backdrop { background: #0009; }
 .dialog-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 12px 22px; background: var(--bg); border-bottom: 1px solid var(--line); }

@@ -11,14 +11,44 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-180.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap">
+  <link rel="preload" href="/fonts/bricolage-latin.woff2" as="font" type="font/woff2" crossorigin>
   <script src="/js/mode.js"></script>
   <link rel="stylesheet" href="/css/base.css">
   <link rel="stylesheet" href="/css/components.css">
   <link rel="stylesheet" href="/css/screens.css">
   <script type="module" src="/js/app.js"></script>
+  <!-- All at once. Otherwise each file is only found when the one that uses it has arrived. -->
+  <link rel="modulepreload" href="/js/api.js">
+  <link rel="modulepreload" href="/js/app.js">
+  <link rel="modulepreload" href="/js/dialog.js">
+  <link rel="modulepreload" href="/js/dom.js">
+  <link rel="modulepreload" href="/js/driver.js">
+  <link rel="modulepreload" href="/js/format.js">
+  <link rel="modulepreload" href="/js/picker.js">
+  <link rel="modulepreload" href="/js/progress.js">
+  <link rel="modulepreload" href="/js/push.js">
+  <link rel="modulepreload" href="/js/pwa.js">
+  <link rel="modulepreload" href="/js/results.js">
+  <link rel="modulepreload" href="/js/score.js">
+  <link rel="modulepreload" href="/js/screens/admin.js">
+  <link rel="modulepreload" href="/js/screens/auth.js">
+  <link rel="modulepreload" href="/js/screens/calendar.js">
+  <link rel="modulepreload" href="/js/screens/grid.js">
+  <link rel="modulepreload" href="/js/screens/history.js">
+  <link rel="modulepreload" href="/js/screens/home.js">
+  <link rel="modulepreload" href="/js/screens/join.js">
+  <link rel="modulepreload" href="/js/screens/live.js">
+  <link rel="modulepreload" href="/js/screens/more.js">
+  <link rel="modulepreload" href="/js/screens/picks.js">
+  <link rel="modulepreload" href="/js/screens/predict.js">
+  <link rel="modulepreload" href="/js/screens/rules.js">
+  <link rel="modulepreload" href="/js/screens/standings.js">
+  <link rel="modulepreload" href="/js/share.js">
+  <link rel="modulepreload" href="/js/state.js">
+  <link rel="modulepreload" href="/js/telemetry.js">
+  <link rel="modulepreload" href="/js/theme.js">
+  <link rel="modulepreload" href="/js/toast.js">
+  <link rel="modulepreload" href="/js/ui.js">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>

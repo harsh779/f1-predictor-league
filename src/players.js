@@ -17,6 +17,8 @@ function withDistinctName(row, _index, rows) {
 /** Player identity. A player is their id; the name is only a label. */
 function createPlayers({ db, config, now = () => new Date().toISOString() }) {
     const byAuthId = authId => (authId ? db.get(`${PLAYER} WHERE auth_id = ?`, [authId]) : null);
+    /** Who is asking, for every request of a signed-in person. */
+    const bySession = authId => (authId ? db.cached.get(`${PLAYER} WHERE auth_id = ?`, [authId]) : null);
     const byId = id => db.get(`${PLAYER} WHERE id = ?`, [Number(id) || 0]);
     const known = new Map(); // signed-in account → checked until
     const isAdmin = player => Boolean(player.is_admin) || config.adminAuthIds.has(player.auth_id);
@@ -64,7 +66,7 @@ function createPlayers({ db, config, now = () => new Date().toISOString() }) {
     }
 
     return {
-        byAuthId, byId, requireById, create, signIn, isAdmin, isMember, watchers, WATCHER_LIMIT,
+        byAuthId, bySession, byId, requireById, create, signIn, isAdmin, isMember, watchers, WATCHER_LIMIT,
 
         linkRequests: () => db.all(`SELECT r.id, r.google_name, r.google_email, r.player_id, p.name AS player_name, r.requested_at
                                     FROM link_requests r JOIN players p ON p.id = r.player_id

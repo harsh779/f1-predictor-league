@@ -5,7 +5,7 @@ const { withPlaces, cleanPicks, validatePicks, normalizeName, normalizeTeam, RUL
 const { raceStart } = require('./calendar');
 const { withDistinctName } = require('./players');
 
-/** Picks, drafts, champion picks and standings for one season. */
+/** Picks, drafts, champion picks and standings for one season. What is only shown comes from `db.cached` (src/db.js), what decides something from `db`. */
 function createLeague({ db, calendar, players, season, seasonData, now = Date.now, onChange = () => {} }) {
     const timestamp = () => new Date(now()).toISOString();
     const joinStatement = playerId => ({ sql: 'INSERT INTO entrants (season, player_id, joined_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', args: [season, playerId, timestamp()] });
@@ -67,13 +67,14 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
     const readPicks = row => ({ ...JSON.parse(row.picks), submitted_at: row.submitted_at });
 
     /** Players of this season. Nobody becomes one without saying so, because every race then counts. */
-    const isPlaying = async playerId => Boolean(await db.get('SELECT 1 AS yes FROM entrants WHERE season = ? AND player_id = ?', [season, playerId]));
+    const isPlaying = async (playerId, from = db) => Boolean(await from.get('SELECT 1 AS yes FROM entrants WHERE season = ? AND player_id = ?', [season, playerId]));
     async function requirePlaying(playerId) {
         if (!await isPlaying(playerId)) throw new AppError(409, 'NOT_PLAYING', 'Confirm first that you want to play this season.');
     }
 
     return {
         openRace, isPlaying,
+        showsAsPlaying: playerId => isPlaying(playerId, db.cached),
 
         async play(playerId) {
             const { seasonComplete } = await calendar.current();
@@ -94,7 +95,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
 
         async mine(playerId) {
             const { race } = await calendar.current();
-            const row = await db.get('SELECT picks, submitted_at FROM predictions WHERE season = ? AND race_slug = ? AND player_id = ?', [season, race.slug, playerId]);
+            const row = await db.cached.get('SELECT picks, submitted_at FROM predictions WHERE season = ? AND race_slug = ? AND player_id = ?', [season, race.slug, playerId]);
             return row && { season, race_slug: race.slug, ...readPicks(row) };
         },
 
@@ -109,7 +110,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
 
         async draft(playerId) {
             const { race } = await calendar.current();
-            const row = await db.get('SELECT picks, saved_at FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', [season, race.slug, playerId]);
+            const row = await db.cached.get('SELECT picks, saved_at FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', [season, race.slug, playerId]);
             return row && { season, race_slug: race.slug, ...JSON.parse(row.picks), saved_at: row.saved_at };
         },
 
@@ -119,12 +120,12 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             let race = current;
             if (!calendar.isLocked(current)) {
                 const previous = races.find(item => item.round === current.round - 1);
-                const waiting = previous && await db.get(`SELECT 1 AS yes FROM predictions p WHERE season = ? AND race_slug = ? AND NOT EXISTS
+                const waiting = previous && await db.cached.get(`SELECT 1 AS yes FROM predictions p WHERE season = ? AND race_slug = ? AND NOT EXISTS
                     (SELECT 1 FROM finalizations f WHERE f.season = p.season AND f.race_slug = p.race_slug AND f.status IN ('completed', 'dismissed'))`, [season, previous.slug]);
                 if (waiting) race = previous;
                 else if (!viewerIsAdmin) throw new AppError(403, 'PICKS_HIDDEN', 'Everyone\'s picks appear here once predictions lock.');
             }
-            const rows = await db.all(`SELECT p.player_id, pl.name AS user_name, p.picks, p.submitted_at, p.round
+            const rows = await db.cached.all(`SELECT p.player_id, pl.name AS user_name, p.picks, p.submitted_at, p.round
                                        FROM predictions p JOIN players pl ON pl.id = p.player_id
                                        WHERE p.season = ? AND p.race_slug = ? ORDER BY pl.name COLLATE NOCASE`, [season, race.slug]);
             return rows.map(row => ({ ...row, name: row.user_name })).map(withDistinctName).map(row => ({ player_id: row.player_id, user_name: row.name, round: row.round, race_name: race.name, ...readPicks(row) }));
@@ -132,7 +133,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
 
         async seasonPicks(playerId) {
             const [row, lock] = await Promise.all([
-                db.get('SELECT driver, constructor FROM season_picks WHERE season = ? AND player_id = ?', [season, playerId]), calendar.seasonLock()]);
+                db.cached.get('SELECT driver, constructor FROM season_picks WHERE season = ? AND player_id = ?', [season, playerId]), calendar.seasonLock()]);
             return {
                 season_driver: row?.driver || null, season_constructor: row?.constructor || null,
                 seasonLockTime: lock?.lockTime.toISOString() || null, seasonLocked: !lock || now() >= lock.lockTime.getTime()
@@ -156,7 +157,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
          * Scores are usually negative, so somebody without a scored race comes last, not first with zero.
          * With equal points the most exact calls win.
          */
-        standings: (forSeason = season) => db.all(`
+        standings: (forSeason = season, from = db) => from.all(`
             SELECT p.id AS player_id, p.name, p.is_vip, COALESCE(SUM(s.score), 0) AS total_score,
                    COALESCE(SUM(s.kind IN ('prediction', 'imported', 'no_submission')), 0) AS races, COALESCE(SUM(s.exact), 0) AS exact, sp.driver AS season_driver, sp.constructor AS season_constructor
             FROM entrants e JOIN players p ON p.id = e.player_id
@@ -167,14 +168,14 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
 
         /** Standings as players may see them: champion picks stay secret until they lock. */
         async publicStandings(forSeason = season) {
-            const [rows, lock] = await Promise.all([this.standings(forSeason), forSeason === season ? calendar.seasonLock().catch(() => null) : null]);
+            const [rows, lock] = await Promise.all([this.standings(forSeason, db.cached), forSeason === season ? calendar.seasonLock().catch(() => null) : null]);
             const open = forSeason === season && (!lock || now() < lock.lockTime.getTime());
             return open ? rows.map(row => ({ ...row, season_driver: null, season_constructor: null })) : rows;
         },
 
         /** Everybody's score in every round, for the chart. `extra` is what belongs to no race, such as champion points. */
         async progress(forSeason = season) {
-            const rows = await db.all(`SELECT player_id, race_slug AS slug, MAX(round) AS round, MAX(race_name) AS name, SUM(score) AS score, SUM(exact) AS exact
+            const rows = await db.cached.all(`SELECT player_id, race_slug AS slug, MAX(round) AS round, MAX(race_name) AS name, SUM(score) AS score, SUM(exact) AS exact
                                        FROM score_entries WHERE season = ? GROUP BY player_id, race_slug ORDER BY round, race_slug`, [forSeason]);
             const rounds = [...new Map(rows.filter(row => row.slug).map(row => [row.slug, { round: row.round, slug: row.slug, name: row.name }])).values()];
             const players = {};
@@ -186,22 +187,22 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             }
             return { rounds, players };
         },
-        scoresOf: (playerId, forSeason = season) => db.all(`SELECT kind, round, race_slug, race_name, score, note, exact, detail IS NOT NULL AS explained FROM score_entries
+        scoresOf: (playerId, forSeason = season) => db.cached.all(`SELECT kind, round, race_slug, race_name, score, note, exact, detail IS NOT NULL AS explained FROM score_entries
             WHERE season = ? AND player_id = ? ORDER BY COALESCE(round, 999), id`, [forSeason, Number(playerId) || 0]).then(rows => rows.map(row => ({ ...row, explained: Boolean(row.explained) }))),
 
         /** One scored race of one player, pick by pick. */
         async explain(playerId, slug, forSeason = season) {
-            const row = await db.get(`SELECT s.kind, s.round, s.race_name, s.score, s.exact, s.detail, p.name FROM score_entries s JOIN players p ON p.id = s.player_id
+            const row = await db.cached.get(`SELECT s.kind, s.round, s.race_name, s.score, s.exact, s.detail, p.name FROM score_entries s JOIN players p ON p.id = s.player_id
                 WHERE s.season = ? AND s.player_id = ? AND s.race_slug = ? AND s.kind IN ('prediction', 'imported', 'no_submission')`, [forSeason, Number(playerId) || 0, String(slug)]);
             if (!row) throw new AppError(404, 'NOT_FOUND', 'That race has no score for this player.');
             return { ...row, detail: row.detail ? JSON.parse(row.detail) : null };
         },
 
         async seasons() {
-            const rows = await db.all(`SELECT s.season, s.status, s.driver_champion, s.constructor_champion, p.name AS winner
+            const rows = await db.cached.all(`SELECT s.season, s.status, s.driver_champion, s.constructor_champion, p.name AS winner
                                        FROM seasons s LEFT JOIN players p ON p.id = s.winner_id ORDER BY s.season DESC`);
             return Promise.all(rows.map(async row => {
-                const table = await this.standings(row.season);
+                const table = await this.standings(row.season, db.cached);
                 // Equal points and equal exact calls: the season is shared.
                 const winners = row.status === 'closed' && table[0]?.races ? withPlaces(table).filter(item => item.place === 1).map(item => item.name) : [];
                 return { ...row, winners: winners.length > 1 ? winners : [row.winner].filter(Boolean), players: table.length };

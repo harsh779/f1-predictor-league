@@ -30,7 +30,10 @@ session that introduced the practice and back-fills that day's commits.
 - Admin can remove a player. Past seasons keep the name, everything personal is deleted.
 
 ### Changed
-- Faster: the app and its screens show what the device has at once and refresh in the background. Picks still wait for the server.
+- Faster: the app and its screens show what the device has at once and refresh in the background. Predict does too, and saves or submits only after the server has answered.
+- Predict no longer moves while it opens, or after a choice.
+- The server remembers what it read from the database until something is written.
+- The font comes with the app. No other server is asked before the first text.
 - Install the app shows the exact buttons of the phone's browser, step by step. Where the browser allows it, as on Android, it installs with one tap.
 - Standings, calendar and live data need a sign-in.
 - Live timing is refreshed every 2 seconds instead of 5, and slower only when more than 30 people watch.
