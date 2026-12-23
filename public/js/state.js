@@ -52,6 +52,7 @@ export function askForPicks(signal, { saved = false } = {}) {
 }
 
 export const leaderboardPath = (season = state.config.season) => `/api/season-leaderboard?season=${season}`;
+export const profilePath = id => `/api/players/${id}/profile`;
 export const progressPath = (season = state.config.season) => `/api/season-progress?season=${season}`;
 
 export const teamByName = name => {

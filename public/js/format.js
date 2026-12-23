@@ -43,6 +43,11 @@ export function monthYear(value) {
 export const signed = value => (Number(value) > 0 ? `+${value}` : String(value).replace('-', '\u2212'));
 export const surname = name => String(name || '').trim().split(/\s+/).slice(1).join(' ') || String(name || '');
 export const shortRace = name => String(name || '').replace(/ Grand Prix$/i, ' GP');
+/** 1 becomes 1st. */
+export function ordinal(n) {
+  const tail = n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th';
+  return `${n}${tail}`;
+}
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function properName(value) {

@@ -9,7 +9,10 @@ session that introduced the practice and back-fills that day's commits.
 ## Unreleased
 
 ### Added
-- Race week look: the app wears the colours of the next race's flag, in light and in dark. It follows the setting of the phone, or the choice under More, Appearance.
+- Player profiles: the season in numbers, the place after each race, what somebody calls best, and twelve badges. Members can open each other's profile from the standings and compare race by race.
+- Players choose their own name, colour and number. A number belongs to one player.
+- `test/season/season.js` plays a whole pretend season of 24 races through the real app.
+- Race week look: the app wears the colours of the next race's flag, in light and in dark. It follows the setting of the phone, or the choice in the profile, Settings.
 - Live, in a race: the space between two drivers is the gap on track, a thick line joins cars less than a second apart, a driver who wins or loses a place slides there, and a new fastest lap lights up.
 - Live, in a race: your own driver picks against the race as it stands.
 - Standings: a chart of the places after each round, arrows for places won or lost, and your last result to share as a picture.

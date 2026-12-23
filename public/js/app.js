@@ -1,6 +1,6 @@
 import { h, fill, icon } from './dom.js';
 import { events, getSaved, readSaved, ApiError, forgetSaved, forgetStale } from './api.js';
-import { leaderboardPath, progressPath, state, nextRace } from './state.js';
+import { leaderboardPath, profilePath, progressPath, state, nextRace } from './state.js';
 import { dateTime } from './format.js';
 import { closeAllDialogs } from './dialog.js';
 import { errorState } from './ui.js';
@@ -18,17 +18,19 @@ import rules from './screens/rules.js';
 import history from './screens/history.js';
 import more from './screens/more.js';
 import admin from './screens/admin.js';
+import profile from './screens/profile.js';
 import join, { joinWith } from './screens/join.js';
 import { toast } from './toast.js';
 import { startTheme } from './theme.js';
 import { lastResult } from './results.js';
+import { playerBadge } from './badge.js';
 
-const screens = { home, predict, picks, live, standings, calendar, grid, rules, history, more, admin, join };
+const screens = { home, predict, picks, live, standings, calendar, grid, rules, history, more, admin, join, profile };
 const LEAGUE_ONLY = ['predict', 'picks', 'history'];
 const TABS = [['home', 'Home'], ['predict', 'Predict'], ['live', 'Live'], ['standings', 'Standings'], ['more', 'More']];
 const TOP = [['home', 'Home'], ['predict', 'Predict'], ['picks', 'Picks'], ['live', 'Live'], ['standings', 'Standings'], ['calendar', 'Calendar'], ['more', 'More']];
 const WATCH_TABS = [['home', 'Home'], ['live', 'Live'], ['standings', 'Standings'], ['calendar', 'Calendar'], ['more', 'More']];
-const PARENT = { join: 'more', grid: 'more', rules: 'more', history: 'more', admin: 'more' };
+const PARENT = { profile: 'more', join: 'more', grid: 'more', rules: 'more', history: 'more', admin: 'more' };
 const mobileParent = id => (id === 'picks' ? 'predict' : id === 'calendar' && state.me.member ? 'more' : PARENT[id] || id);
 
 startTheme();
@@ -91,7 +93,7 @@ function signedOut() {
   loginError = null;
 }
 
-events.addEventListener('membership', drawNav);
+events.addEventListener('membership', frame);
 events.addEventListener('signed-out', () => { if (state.me) signedOut(); });
 events.addEventListener('connection', ({ detail }) => {
   const banner = document.getElementById('offline-banner');
@@ -170,7 +172,7 @@ function open() {
 async function getReady() {
   if (navigator.connection?.saveData) return;
   const { member, playing } = state.me || {};
-  const paths = ['/api/calendar', '/api/live/results', ...(member ? [leaderboardPath(), progressPath(), '/api/seasons'] : []), ...(playing ? ['/api/season-picks'] : [])];
+  const paths = ['/api/calendar', '/api/live/results', ...(member ? [leaderboardPath(), progressPath(), '/api/seasons', profilePath(state.me.id)] : []), ...(playing ? ['/api/season-picks'] : [])];
   for (const path of paths) {
     if (!state.me) return;
     if (!readSaved(path)) await getSaved(path).catch(() => {});
@@ -182,7 +184,7 @@ async function getReady() {
 /** The parts around the screens. */
 function frame() {
   document.getElementById('brand-name').textContent = `${state.config.season} League`;
-  document.getElementById('account').textContent = state.me.name;
+  fill(document.getElementById('account'), playerBadge(state.me), h('span', {}, state.me.name));
   drawNav();
 }
 

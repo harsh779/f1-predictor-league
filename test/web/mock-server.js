@@ -35,10 +35,22 @@ const board = names.map((name, i) => ({ player_id: i + 1, name, total_score: tot
 const seasonRounds = ['australian', 'chinese', 'japanese'].map((slug, i) => ({ round: i + 1, slug, name: `${races[i][0]} Grand Prix` }));
 const firstTwo = [[-9, -2], [-4, -6], [-7, -5], [-3, -8], [-14, -10], [-20, -11], [-16, -22], [-25, -19], [-30, -12], [-28, -33]];
 const progress = () => ({ rounds: seasonRounds, players: Object.fromEntries(totals.map((total, i) => [i + 1, { scores: [...firstTwo[i], total - firstTwo[i][0] - firstTwo[i][1]], exact: [2, 1, 3], extra: 0 }])) });
+// Names as somebody could type them, and the real calculation, so that this page can never differ from the app's.
+const { summarise, COLORS } = require('../../src/profile');
+const own = new Map();
+const lineOf = (field, i, k) => ({ field, pick: field.startsWith('c') ? teams[(i + k) % 11].name : drivers[(i * 3 + k) % 22].name, result: 'P4', points: (i + k) % 4 === 0 ? 2 : -(k % 5) });
+const profileOf = id => {
+  const i = id - 1; const table = board[i]; const all = progress();
+  const entries = all.players[id].scores.map((score, r) => ({ kind: 'prediction', round: r + 1, race_slug: seasonRounds[r].slug, race_name: seasonRounds[r].name, score, exact: all.players[id].exact[r], detail: { lines: ['p1', 'p2', 'p3', 'p10', 'p11', 'p21', 'p22', 'c1', 'c2', 'c5', 'c6', 'c11', 'w_race_loser'].map((field, k) => lineOf(field, i + r, k)) } }));
+  Object.values(all.players).forEach(player => { player.races = player.scores; });
+  return { id, name: table.name, color: null, number: null, ...own.get(id), season: 2027, playing: true, place: [1, 2, 2, 4, 5, 6, 7, 8, 9, 10][i], of: 10, total: table.total_score, champions: { driver: null, constructor: null },
+    rounds: entries.map(e => ({ kind: e.kind, round: e.round, slug: e.race_slug, name: e.race_name, score: e.score, exact: e.exact, explained: true })), ...summarise(id, entries, all), seasons: [{ season: 2026, place: 2, of: 6, total: -528, status: 'closed' }] };
+};
 const result = () => ({ meta: { meeting: 'Japanese Grand Prix', session_name: 'Race', session_type: 'Race', archive_path: 'x/' }, drivers: Object.fromEntries(drivers.map(d => [d.num, { name: d.name.replace(/\S+$/, s => s.toUpperCase()), team: d.team, team_color: d.color }])),
   results: drivers.map((d, i) => ({ position: i + 1, driver_number: String(d.num), gap_to_leader: i ? `+${(i * 3.217).toFixed(3)}` : null, best_lap_time: `1:3${i % 10}.${100 + i}`, laps_completed: i > 19 ? 31 : 53, retired: i > 19, stints: [{ compound: 'MEDIUM' }, { compound: 'HARD' }] })) });
 
 function createMock() {
+  own.clear();
   const s = { scenario: 'open', isAdmin: true, member: true, playing: true, newcomer: false, invites: [{ id: 2, code: 'BOXBOX22', places: 5, used: 2, people: 'Asha Rao, Ben Carter', link: 'http://localhost/?invite=BOXBOX22' }, { id: 1, code: 'GRIDGRID', places: 1, used: 1, people: 'Chen Li', link: 'http://localhost/?invite=GRIDGRID' }], country: null, slow: 0, boards: 0, hang: 0, silent: null, overtake: false, flag: 'AllClear', nextMs: 500, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [], failPost: null, delayPost: 0, serverAhead: 0, slug: null };
   const lockIn = () => (s.scenario === 'open' ? 30 : -2);
   const nextRace = () => {
@@ -58,8 +70,8 @@ function createMock() {
     teamRadio: { messages: [{ driver_number: '16', acronym: 'LEC', name: 'Charles Leclerc', timestamp: iso(-.1), audio_url: '/api/live/radio-audio?path=x.mp3' }] } };
   const adminStatus = ['completed', 'needs_review', 'failed', 'locked'];
   const get = {
-    '/api/config': () => ({ version: s.version, season: 2027, seasonStatus: s.scenario === 'complete' ? 'complete' : 'active', teams, devLogin: true, rules: { exact: 2, missPerPosition: -1, wildcard: 5, driverChampion: 50, constructorChampion: 25, missedRoundPenalty: -5, newJoinerPenalty: -5, lockMinutes: 1, uniqueWildcards: false, prizeText: null } }),
-    '/api/me': () => ({ id: 4, name: 'Dev Player', isAdmin: s.isAdmin, member: s.member, playing: s.playing, prizeText: s.member ? 'The winner receives a prize.' : null }), '/api/next-race': nextRace, '/api/calendar': () => races.map((_, i) => race(i, lockIn())),
+    '/api/config': () => ({ version: s.version, season: 2027, seasonStatus: s.scenario === 'complete' ? 'complete' : 'active', teams, playerColors: COLORS, devLogin: true, rules: { exact: 2, missPerPosition: -1, wildcard: 5, driverChampion: 50, constructorChampion: 25, missedRoundPenalty: -5, newJoinerPenalty: -5, lockMinutes: 1, uniqueWildcards: false, prizeText: null } }),
+    '/api/me': () => ({ id: 4, name: 'Dev Player', color: null, number: null, ...own.get(4), isAdmin: s.isAdmin, member: s.member, playing: s.playing, prizeText: s.member ? 'The winner receives a prize.' : null }), '/api/next-race': nextRace, '/api/calendar': () => races.map((_, i) => race(i, lockIn())),
     '/api/my-prediction': () => s.predictions && { season: 2027, race_slug: nextRace().slug, ...s.predictions }, '/api/draft-picks': () => s.draft && { season: 2027, race_slug: nextRace().slug, ...s.draft }, '/api/season-picks': () => ({ ...s.seasonPicks, seasonLockTime: iso(s.scenario === 'open' ? 30 : -400), seasonLocked: s.scenario !== 'open' }),
     '/api/predictions': () => s.scenario === 'open' ? [403, { error: 'hidden', message: 'Picks are hidden until the lock.', code: 'PICKS_HIDDEN' }] : s.scenario === 'complete' ? [] : names.map((user_name, i) => ({ player_id: i + 1, user_name, round: 4, race_name: 'Miami Grand Prix', submitted_at: iso(-4), ...pickSet(i) })),
     '/api/season-leaderboard': () => (s.newcomer ? [...board, { player_id: 11, name: 'Nia New', total_score: 0, races: 0, is_vip: 0, season_driver: null, season_constructor: null }] : board),
@@ -94,7 +106,7 @@ function createMock() {
     '/api/push/test': () => ({ success: true, message: 'Sent. It should appear in a few seconds.' }),
     '/api/admin/invites': data => { s.invites = [{ id: 3, code: 'PITLANE3', places: data.places, used: 0, people: null, link: 'http://localhost/?invite=PITLANE3' }, ...s.invites]; return { success: true, message: `Code PITLANE3 is ready for ${data.places} people.` }; },
     '/api/admin/delete-invite': data => { s.invites = s.invites.filter(row => row.id !== data.id); return { success: true, message: 'The code no longer works. Everybody who joined stays.' }; },
-    '/api/play': () => { s.playing = true; }, '/api/join': data => { if (/^BOXBOX22$/i.test(data.code)) s.member = true; else return { success: false }; },
+    '/api/play': () => { s.playing = true; }, '/api/profile': data => { own.set(4, data); return { success: true, ...data }; }, '/api/join': data => { if (/^BOXBOX22$/i.test(data.code)) s.member = true; else return { success: false }; },
     '/api/admin/remove-player': () => ({ success: true, message: 'Removed.' }),
     '/api/admin/test-discord': () => ({ success: true, message: 'Test message sent. Look for it in the Discord channel.' }),
     '/api/rescore': () => ({ success: true, message: 'Round 1 scored again.', changes: [{ player_id: 1, name: 'Asha Rao', before: -6, after: -4 }] })
@@ -127,6 +139,7 @@ function createMock() {
         ['c1', 'Mercedes', '1', 2], ['c2', 'Ferrari', '4', -2], ['c5', 'Haas', '5-6', 2], ['c6', 'Racing Bulls', '7', -1], ['c11', 'Aston Martin', '10', -1], ['w_race_loser', 'Lando Norris', 'Charles Leclerc', 0]
       ].map(([field, pick, result, points, out]) => ({ field, pick, result, points, ...(out && { out }) })) } });
       if (/scores\/chinese$/.test(p)) return json(res, 200, { kind: 'no_submission', round: 2, race_name: 'Chinese Grand Prix', name: 'Asha Rao', score: -15, exact: 0, detail: { lowest: -10, penalty: -5 } });
+      if (/^\/api\/players\/\d+\/profile$/.test(p)) { const id = Number(p.split('/')[3]); return id > 10 ? json(res, 404, { message: 'That player does not exist.', code: 'PLAYER_NOT_FOUND' }) : json(res, 200, profileOf(id)); }
       if (/^\/api\/players\/\d+\/scores$/.test(p)) return json(res, 200, [{ kind: 'prediction', round: 1, race_slug: 'australian', race_name: 'Australian Grand Prix', score: -6, exact: 3, explained: true }, { kind: 'no_submission', round: 2, race_slug: 'chinese', explained: true, race_name: 'Chinese Grand Prix', score: -15 }, { kind: 'prediction', round: 3, race_name: 'Japanese Grand Prix', score: 4 }, { kind: 'adjustment', round: null, race_name: null, score: 5, note: 'Late email picks' }]);
       if (p.startsWith('/api/driver-stats/')) { const name = p.split('/').pop(); const d = drivers.find(x => x.name === name); return json(res, 200, { name, number: d?.num, team: d?.team, teamColour: d?.color, nationality: 'British', dateOfBirth: '1998-02-15', championships: 0, wins: 6, podiums: 26, poles: 8, totalRaces: 154, debut: 2019, asOf: '2026-03' }); }
       const out = get[p]?.(url);

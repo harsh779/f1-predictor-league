@@ -1,7 +1,7 @@
 import { h } from '../dom.js';
 import { getSaved } from '../api.js';
 import { nextRace, state } from '../state.js';
-import { dateTime, plural, properName, shortRace, surname } from '../format.js';
+import { dateTime, plural, shortRace, surname } from '../format.js';
 import { card, chevron, countdownView, emptyState, linkButton, load, pageHead } from '../ui.js';
 import { driverLink } from '../driver.js';
 import { PICK_GROUPS, predictTabs } from './predict.js';
@@ -46,9 +46,9 @@ function view({ race, rows, hidden }, signal, reload) {
       h('div', { class: 'table-wrap desktop-only' }, h('table', { class: 'table table-picks' },
         h('caption', { class: 'sr-only' }, 'Picks by player'),
         h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Player'), fields.map(f => h('th', { scope: 'col' }, f.code)))),
-        h('tbody', {}, matches.map(r => h('tr', { class: mine(r) && 'is-me' }, h('th', { scope: 'row' }, properName(r.user_name)), fields.map(f => h('td', {}, cell(r, f)))))))),
+        h('tbody', {}, matches.map(r => h('tr', { class: mine(r) && 'is-me' }, h('th', { scope: 'row' }, r.user_name), fields.map(f => h('td', {}, cell(r, f)))))))),
       h('div', { class: 'mobile-only stack' }, matches.map((r, i) => h('details', { class: 'card pick-card', open: i === 0 },
-        h('summary', {}, h('strong', {}, properName(r.user_name)), h('span', { class: 'muted grow align-end' }, surname(r.p1)), chevron()),
+        h('summary', {}, h('strong', {}, r.user_name), h('span', { class: 'muted grow align-end' }, surname(r.p1)), chevron()),
         h('dl', { class: 'pick-list' }, fields.map(f => h('div', {}, h('dt', {}, h('span', { class: 'code' }, f.code)), h('dd', {}, cell(r, f, true)))))))))
       : emptyState('No player matches that name'));
   };

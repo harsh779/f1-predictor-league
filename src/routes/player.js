@@ -18,6 +18,9 @@ module.exports = function playerRoutes({ config, league, players, invites, push,
         if (!req.player.member) await invites.redeem(req.body?.code, await players.byId(req.player.id));
         res.json({ success: true });
     });
+    router.post('/api/profile', requirePlayer, writeLimiter, async (req, res) => {
+        res.json({ success: true, ...await players.saveProfile(req.player.id, req.body) });
+    });
     router.post('/api/play', member, writeLimiter, async (req, res) => {
         await league.play(req.player.id);
         res.json({ success: true });
@@ -44,7 +47,7 @@ module.exports = function playerRoutes({ config, league, players, invites, push,
     });
     router.post('/api/push/test', member, writeLimiter, async (req, res) => {
         const devices = req.body?.endpoint ? await push.devicesOf(req.player.id, String(req.body.endpoint)) : [];
-        const { sent } = await push.sendTo(devices, { title: 'It works', body: 'Reminders will appear like this.', url: '/#/more', tag: 'test' }, { ttlSeconds: 300, urgent: true });
+        const { sent } = await push.sendTo(devices, { title: 'It works', body: 'Reminders will appear like this.', url: '/#/profile/settings', tag: 'test' }, { ttlSeconds: 300, urgent: true });
         if (!sent) throw new AppError(502, 'PUSH_FAILED', 'The notification was not accepted. Turn notifications off and on again.');
         res.json({ success: true, message: 'Sent. It should appear in a few seconds.' });
     });

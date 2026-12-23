@@ -4,6 +4,7 @@ const { AppError } = require('./errors');
 const { withPlaces, cleanPicks, validatePicks, normalizeName, normalizeTeam, RULES } = require('./rules');
 const { raceStart } = require('./calendar');
 const { withDistinctName } = require('./players');
+const { summarise } = require('./profile');
 
 /** Picks, drafts, champion picks and standings for one season. What is only shown comes from `db.cached` (src/db.js), what decides something from `db`. */
 function createLeague({ db, calendar, players, season, seasonData, now = Date.now, onChange = () => {} }) {
@@ -158,7 +159,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
          * With equal points the most exact calls win.
          */
         standings: (forSeason = season, from = db) => from.all(`
-            SELECT p.id AS player_id, p.name, p.is_vip, COALESCE(SUM(s.score), 0) AS total_score,
+            SELECT p.id AS player_id, p.name, p.is_vip, p.color, p.number, COALESCE(SUM(s.score), 0) AS total_score,
                    COALESCE(SUM(s.kind IN ('prediction', 'imported', 'no_submission')), 0) AS races, COALESCE(SUM(s.exact), 0) AS exact, sp.driver AS season_driver, sp.constructor AS season_constructor
             FROM entrants e JOIN players p ON p.id = e.player_id
             LEFT JOIN score_entries s ON s.player_id = p.id AND s.season = e.season
@@ -173,22 +174,50 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             return open ? rows.map(row => ({ ...row, season_driver: null, season_constructor: null })) : rows;
         },
 
-        /** Everybody's score in every round, for the chart. `extra` is what belongs to no race, such as champion points. */
+        /** Everybody's score in every round, for the chart and the profiles. `races` is without the penalty for joining late, `extra` is what belongs to no race, such as champion points. */
         async progress(forSeason = season) {
-            const rows = await db.cached.all(`SELECT player_id, race_slug AS slug, MAX(round) AS round, MAX(race_name) AS name, SUM(score) AS score, SUM(exact) AS exact
+            const rows = await db.cached.all(`SELECT player_id, race_slug AS slug, MAX(round) AS round, MAX(race_name) AS name, SUM(score) AS score, SUM(exact) AS exact,
+                                              SUM(CASE WHEN kind IN ('prediction', 'imported', 'no_submission') THEN score END) AS race
                                        FROM score_entries WHERE season = ? GROUP BY player_id, race_slug ORDER BY round, race_slug`, [forSeason]);
             const rounds = [...new Map(rows.filter(row => row.slug).map(row => [row.slug, { round: row.round, slug: row.slug, name: row.name }])).values()];
             const players = {};
             for (const row of rows) {
-                const player = players[row.player_id] ||= { scores: rounds.map(() => null), exact: rounds.map(() => 0), extra: 0 };
+                const player = players[row.player_id] ||= { scores: rounds.map(() => null), exact: rounds.map(() => 0), races: rounds.map(() => null), extra: 0 };
                 const i = rounds.findIndex(round => round.slug === row.slug);
                 if (i < 0) player.extra += row.score;
-                else { player.scores[i] = row.score; player.exact[i] = row.exact; }
+                else { player.scores[i] = row.score; player.exact[i] = row.exact; player.races[i] = row.race; }
             }
             return { rounds, players };
         },
         scoresOf: (playerId, forSeason = season) => db.cached.all(`SELECT kind, round, race_slug, race_name, score, note, exact, detail IS NOT NULL AS explained FROM score_entries
             WHERE season = ? AND player_id = ? ORDER BY COALESCE(round, 999), id`, [forSeason, Number(playerId) || 0]).then(rows => rows.map(row => ({ ...row, explained: Boolean(row.explained) }))),
+
+        /** One player's season for the profile page. Only what was scored counts, so it never tells open picks. */
+        async profile(playerId, forSeason = season) {
+            const id = Number(playerId) || 0;
+            const [player, table, progress, entries, seasons] = await Promise.all([
+                db.cached.get('SELECT id, name, color, number, member, is_admin, auth_id FROM players WHERE id = ?', [id]),
+                this.publicStandings(forSeason), this.progress(forSeason),
+                db.cached.all('SELECT kind, round, race_slug, race_name, score, exact, detail FROM score_entries WHERE season = ? AND player_id = ? ORDER BY COALESCE(round, 999), id', [forSeason, id]),
+                this.seasons()
+            ]);
+            const row = withPlaces(table).find(item => item.player_id === id);
+            // Somebody who only watches is nobody's business.
+            if (!player || (!row && !players.isMember(player))) throw new AppError(404, 'PLAYER_NOT_FOUND', 'That player does not exist.');
+            const raced = table.filter(item => item.races > 0).length;
+            const stats = summarise(id, entries.map(entry => ({ ...entry, detail: entry.detail ? JSON.parse(entry.detail) : null })), progress);
+            const past = await Promise.all(seasons.filter(item => item.season !== forSeason).map(async item => {
+                const mine = withPlaces(await this.standings(item.season, db.cached)).find(other => other.player_id === id);
+                return mine?.races ? { season: item.season, place: mine.place, of: item.players, total: mine.total_score, status: item.status } : null;
+            }));
+            return {
+                id, name: row?.name || player.name, color: player.color, number: player.number, season: forSeason, playing: Boolean(row),
+                place: row?.races ? row.place : null, of: raced, total: row?.races ? row.total_score : null,
+                champions: row ? { driver: row.season_driver, constructor: row.season_constructor } : null,
+                rounds: entries.filter(entry => entry.round !== null || entry.race_slug).map(({ kind, round, race_slug: slug, race_name: name, score, exact, detail }) => ({ kind, round, slug, name, score, exact, explained: Boolean(detail) })),
+                ...stats, seasons: past.filter(Boolean)
+            };
+        },
 
         /** One scored race of one player, pick by pick. */
         async explain(playerId, slug, forSeason = season) {

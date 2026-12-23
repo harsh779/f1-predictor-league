@@ -2,7 +2,7 @@ import { h } from './dom.js';
 import { getSaved } from './api.js';
 import { openDialog } from './dialog.js';
 import { load } from './ui.js';
-import { plural, properName, shortRace, signed } from './format.js';
+import { plural, shortRace, signed } from './format.js';
 import { PICK_GROUPS } from './screens/predict.js';
 
 /** One race of one player, pick by pick. The server stored it when the race was scored. */
@@ -10,7 +10,7 @@ export function openScore({ playerId, season, slug }, signal) {
   const body = h('div');
   const dialog = openDialog({ title: 'Round score', content: body });
   load(body, signal, ask => getSaved(`/api/players/${playerId}/scores/${encodeURIComponent(slug)}?season=${season}`, ask), data => {
-    dialog.setTitle(`${shortRace(data.race_name)}: ${properName(data.name)}`);
+    dialog.setTitle(`${shortRace(data.race_name)}: ${data.name}`);
     return explain(data);
   }, { rows: 8, instant: true });
 }

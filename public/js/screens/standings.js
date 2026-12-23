@@ -5,6 +5,7 @@ import { plural, properName, shortRace, signed } from '../format.js';
 import { band, busy, emptyState, load, movement, pageHead, segments, teamBar } from '../ui.js';
 import { latestRound, seasonStory } from '../progress.js';
 import { shareResult } from '../share.js';
+import { playerLink } from '../badge.js';
 import { driverLink } from '../driver.js';
 import { openScore } from '../score.js';
 import { ranked } from './home.js';
@@ -54,14 +55,14 @@ function seasonChart(rows, progress) {
     const points = orders.map((order, i) => order && [x(i), y(order)]).filter(Boolean);
     const d = points.map(([px, py], i) => (i ? `C${px - step / 2} ${points[i - 1][1]} ${px - step / 2} ${py} ${px} ${py}` : `M${px} ${py}`)).join('');
     const [ex, ey] = points.at(-1);
-    const label = properName(name);
+    const label = name;
     return svg('g', { class: id === state.me.id ? 'is-me' : 'other' }, svg('path', { d }), svg('circle', { cx: ex, cy: ey, r: 7 }),
       svg('text', { x: ex + 14, y: ey + 5 }, label.length > 12 ? `${label.slice(0, 11)}\u2026` : label));
   };
   const me = lines.find(l => l.id === state.me.id);
   const [first, second] = rows;
   const lead = first.total_score - (second?.total_score ?? 0);
-  return h('section', { class: 'card season-story' }, h('h2', { class: 'card-title' }, lead > 0 ? `${properName(first.name)} leads by ${plural(lead, 'point')}` : 'Level at the top'),
+  return h('section', { class: 'card season-story' }, h('h2', { class: 'card-title' }, lead > 0 ? `${first.name} leads by ${plural(lead, 'point')}` : 'Level at the top'),
     svg('svg', { viewBox: `0 0 350 ${bottom}`, class: 'season-chart', role: 'img', 'aria-label': `Places after each of ${rounds.length} rounds. The table below has the same players in the same order.` },
       rounds.map((round, i) => (i === rounds.length - 1 || (i % every === 0 && rounds.length - 1 - i >= every)) && svg('text', { x: x(i), y: bottom - 6, class: 'axis' }, `R${round.round ?? i + 1}`)),
       lines.filter(l => l !== me).map(line), me && line(me)),
@@ -90,18 +91,18 @@ function league({ rows, progress, races }, season, signal) {
       const id = `rounds-${row.player_id}`;
       const detail = h('tr', { id, class: 'detail-row', hidden: true }, h('td', { colspan: 6 }));
       const showRounds = () => load(detail.firstChild, signal, ask => getSaved(`/api/players/${row.player_id}/scores?season=${season}`, ask), scores => roundList(scores, slug => openScore({ playerId: row.player_id, season, slug }, signal)), { rows: 2, instant: true });
-      const toggle = h('button', { class: 'icon-btn', type: 'button', 'aria-expanded': 'false', 'aria-controls': id, 'aria-label': `Round scores for ${properName(row.name)}`,
+      const toggle = h('button', { class: 'icon-btn', type: 'button', 'aria-expanded': 'false', 'aria-controls': id, 'aria-label': `Round scores for ${row.name}`,
         on: { click: () => { detail.hidden = !detail.hidden; if (!detail.hidden) showRounds(); toggle.setAttribute('aria-expanded', String(!detail.hidden)); } } }, icon('chevron', 'icon chevron'));
       return [h('tr', { class: row.player_id === state.me.id && 'is-me' },
         h('td', { class: 'num' }, h('span', { class: ['place', `place-${row.place}`] }, row.place)),
-        h('td', { class: 'strong' }, properName(row.name), row.player_id === state.me.id && h('small', { class: 'you' }, 'You'), row.is_vip ? h('span', { class: 'tag tag-gold' }, 'VIP') : null, movement(moved(row.player_id))),
+        h('td', { class: 'strong' }, playerLink(row, season === state.config.season), row.player_id === state.me.id && h('small', { class: 'you' }, 'You'), row.is_vip ? h('span', { class: 'tag tag-gold' }, 'VIP') : null, movement(moved(row.player_id))),
         h('td', { class: 'wide-only muted' }, [row.season_driver, row.season_constructor].filter(Boolean).join(' / ') || 'No pick'),
         h('td', { class: 'num wide-only muted' }, row.isNew || row.total_score === leader ? '\u00b7' : leader - row.total_score),
         h('td', { class: 'num total' }, row.isNew ? 'New' : signed(row.total_score)), h('td', { class: 'num' }, toggle)), detail];
     })))), h('p', { class: 'fine' }, 'Scores are usually negative. Closest to zero, or above it, wins. With equal points, the most exact calls win.')));
 }
 
-const roundList = (scores, open) => scores.length
+export const roundList = (scores, open) => scores.length
   ? [h('ul', { class: 'rounds' }, scores.map(s => {
     const content = [h('span', {}, s.round ? `R${s.round}` : 'Season'), h('b', {}, signed(s.score)), h('small', {}, [KINDS[s.kind] || shortRace(s.race_name), s.note].filter(Boolean).join(': '))];
     return h('li', { class: s.score > 0 ? 'up' : s.score < 0 && 'down' }, s.explained

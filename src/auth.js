@@ -44,7 +44,7 @@ function createAuth({ config, players, invites, limiter, http = axios, log = con
         if (!authId) throw denied;
         const player = await players.bySession(authId);
         if (!player) throw denied;
-        req.player = { id: player.id, name: player.name, isAdmin: players.isAdmin(player), member: players.isMember(player) };
+        req.player = { id: player.id, name: player.name, isAdmin: players.isAdmin(player), member: players.isMember(player), color: player.color || null, number: player.number || null };
         next();
     }
 

@@ -43,6 +43,8 @@ const ICONS = {
   rules: 'M6 3h9l4 4v14H6zM9 11h7M9 15h7',
   history: 'M4 12a8 8 0 1 0 2.500-5.800M4 4v4h4M12 8v5l3 2',
   admin: 'M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z',
+  profile: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21c0-4.500 3.500-7 8-7s8 2.500 8 7',
+  settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM9 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
   signout: 'M10 4H5v16h5M14 8l4 4-4 4M18 12H9',
   install: 'M12 3v12M7 10l5 5 5-5M4 20h16',
   chevron: 'M9 5l7 7-7 7',
