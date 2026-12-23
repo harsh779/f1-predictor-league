@@ -791,6 +791,36 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.context().close();
   });
 
+  await t.test('the page says what the app is before any script runs, and the sign-in page says the same', async () => {
+    const signIn = await open('', { signedIn: false });
+    const shown = await text(signIn); await signIn.context().close();
+    for (const width of [320, 390, 1280]) {
+      const context = await browser.newContext({ viewport: { width, height: 844 }, javaScriptEnabled: false });
+      const page = await context.newPage(); await page.goto(`${BASE}/`);
+      assert.match(await page.innerText('h1'), /^F1\s+Strategy League$/);
+      const lines = await page.locator('.welcome p:not(.notice), .welcome h2').allInnerTexts();
+      assert.ok(lines.length >= 10);
+      for (const line of lines) assert.ok(shown.includes(line), `the sign-in page also says: ${line}`);
+      assert.ok(await page.getByRole('link', { name: 'Privacy policy' }).isVisible());
+      assert.ok(await page.locator('noscript .notice').isVisible()); assert.equal(await page.locator('.boot').isVisible(), false);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await shot(page, `welcome-${width}`); await context.close();
+    }
+  });
+
+  await t.test('while the app loads, a new visitor reads what it is, and a signed-in player only sees that it loads', async () => {
+    for (const known of [true, false]) {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+      if (known) await context.addInitScript(() => localStorage.setItem('league:last:/api/me', '{"at":1,"data":{}}'));
+      const page = await context.newPage(); page.setDefaultTimeout(8000);
+      await page.route('**/js/app.js', () => {}); // never arrives
+      await page.goto(`${BASE}/`, { waitUntil: 'commit' });
+      await page.locator('.boot').waitFor(); await page.locator('.welcome .fine').last().waitFor({ state: known ? 'hidden' : 'visible' });
+      assert.equal(await page.locator('.welcome h1').isVisible(), !known);
+      await shot(page, `loading-${known ? 'known' : 'new'}-390`, false); await context.close();
+    }
+  });
+
   await t.test('the privacy page opens without signing in, and from the installed app', async () => {
     const page = await open('', { signedIn: false });
     // Google shows the name of the app at sign-in only if this public page explains the app and links to its privacy policy.

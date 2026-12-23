@@ -12,4 +12,6 @@
   addEventListener('storage', apply); // chosen in another tab
   addEventListener('appearance', apply); // chosen here, see js/theme.js
   apply();
+  // Somebody signed in on this device waits for the league, not for an introduction to it.
+  try { if (localStorage.getItem('league:last:/api/me')) document.documentElement.dataset.known = ''; } catch { /* storage is off */ }
 })();

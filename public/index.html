@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>F1 Strategy League</title>
-  <meta name="description" content="Predict every Grand Prix weekend and compete with your league.">
+  <meta name="description" content="A free prediction game for friends. Predict every Grand Prix weekend, follow live timing and compete in a league table.">
   <meta name="theme-color" content="#d00500">
   <meta name="color-scheme" content="light dark">
   <meta name="apple-mobile-web-app-title" content="F1 Strategy">
@@ -66,15 +66,24 @@
   <div class="banner" id="offline-banner" role="status" hidden></div>
 
   <main id="main" tabindex="-1">
-    <div class="boot" role="status"><span class="spinner"></span> Loading</div>
+    <!-- Readable before any script runs: for new visitors, and for Google, which checks what the app is for. js/screens/auth.js says the same. -->
+    <div class="welcome">
+      <h1><span class="brand-mark">F1</span> Strategy League</h1>
+      <p class="muted">A free prediction game for friends. Call every Grand Prix of the season before it starts, and see who knows Formula 1 best.</p>
+      <div class="boot" role="status"><span class="spinner"></span> Loading</div>
+      <noscript><p class="notice">This app needs JavaScript to run.</p></noscript>
+      <ul class="auth-about">
+        <li><h2>Predict</h2><p class="muted">Pick the podium, the midfield battles and the backmarkers for every race weekend.</p></li>
+        <li><h2>Score</h2><p class="muted">An exact call earns the most points, and every place you miss by costs you.</p></li>
+        <li><h2>Follow</h2><p class="muted">Watch live timing during sessions and climb the league table after each race.</p></li>
+      </ul>
+      <p class="fine">Everyone can sign in and watch. Playing is by invitation.</p>
+      <p class="fine">Google sign-in gives the app your name and email address, only to recognise you. <a href="/privacy.html">Privacy policy</a></p>
+      <p class="fine">An unofficial fan project, not associated with Formula 1.</p>
+    </div>
   </main>
 
   <nav class="tabbar" id="tabbar" aria-label="Main" hidden></nav>
   <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
-  <noscript>
-    <h1>F1 Strategy League</h1>
-    <p>A free prediction game for friends. Players predict every Grand Prix weekend, score points for exact calls, follow live timing and compete in a league table. Everyone can watch, playing is by invitation.</p>
-    <p>This app needs JavaScript to run. <a href="/privacy.html">Privacy policy</a></p>
-  </noscript>
 </body>
 </html>

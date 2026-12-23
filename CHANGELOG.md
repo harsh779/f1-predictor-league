@@ -29,7 +29,7 @@ session that introduced the practice and back-fills that day's commits.
 - The raw feed of each session is recorded, to test with real data.
 - Admin can send a test message to Discord.
 - A privacy page, open without signing in.
-- The page before signing in explains the game, so that Google can show the name of the app at sign-in.
+- The page explains the game before any script runs, and again before signing in, so that Google can show the name of the app at sign-in.
 - Admin can remove a player. Past seasons keep the name, everything personal is deleted.
 
 ### Fixed
