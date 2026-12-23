@@ -71,12 +71,20 @@ export function palette(code, dark) {
 }
 
 const REMEMBERED = 'league:race-colours';
-const night = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
+const APPEARANCE = 'appearance'; // not removed by signing out: it belongs to the device
+/** 'auto' follows the device. js/mode.js turns the choice into light or dark. */
+export function appearance() {
+  try { return ['light', 'dark'].find(mode => mode === localStorage.getItem(APPEARANCE)) || 'auto'; } catch { return 'auto'; }
+}
+export function setAppearance(choice) {
+  try { if (choice === 'auto') localStorage.removeItem(APPEARANCE); else localStorage.setItem(APPEARANCE, choice); } catch { /* storage is off */ }
+  dispatchEvent(new Event('appearance'));
+}
 let current = null;
 
 function paint() {
   const root = document.documentElement;
-  for (const [name, value] of Object.entries(palette(current, night.matches))) root.style.setProperty(name, value);
+  for (const [name, value] of Object.entries(palette(current, root.dataset.mode === 'dark'))) root.style.setProperty(name, value);
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', flagOf(current).main);
 }
 
@@ -92,7 +100,7 @@ export const dressedFor = () => current;
 export function startTheme() {
   try { current = localStorage.getItem(REMEMBERED) || ''; } catch { current = ''; }
   paint();
-  night.addEventListener('change', paint);
+  addEventListener('mode', paint);
 }
 
 function starPath({ cx, cy, r, points }) {

@@ -1,6 +1,6 @@
 import { h, fill, icon } from '../dom.js';
 import { getSaved, post, remember } from '../api.js';
-import { driverByName, membershipChanged, myPicks, nextRace, state, teamByName } from '../state.js';
+import { askForPicks, driverByName, membershipChanged, myPicks, nextRace, state, teamByName } from '../state.js';
 import { dateTime, shortRace, time } from '../format.js';
 import { countdownView, emptyState, linkButton, load, pageHead, segments, teamBar, busy } from '../ui.js';
 import { openPicker } from '../picker.js';
@@ -37,9 +37,10 @@ export default {
       return;
     }
     const reload = () => load(body, signal, async () => {
+      const picks = askForPicks(signal);
       const race = await nextRace(signal);
       if (race.status === 'season_complete') return { race };
-      return { race, ...await myPicks(race, signal) };
+      return { race, ...await myPicks(race, signal, picks) };
     }, data => view(data, signal, reload), { rows: 8 });
     reload();
     load(champions, signal, () => getSaved('/api/season-picks', { signal }), data => {
@@ -107,6 +108,7 @@ function formView(race, { submitted, draft, unknown }, signal, reload) {
     try {
       const saving = { ...picks };
       await post('/api/draft-picks', { ...saving, race_slug: race.slug }, { keepalive });
+      remember('/api/draft-picks', { season: race.season, race_slug: race.slug, ...saving, saved_at: new Date().toISOString() });
       if (!same(saving, picks, ids)) return; // a newer change is already on its way
       localStorage.removeItem(localKey);
       say(`Draft saved ${time(new Date())}`, 'ok');

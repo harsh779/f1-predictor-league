@@ -144,3 +144,11 @@ source would have discarded all of that for no benefit.
 **The shared picture is made on the phone and shows only the sharer's own result.** Nothing is uploaded, and no friend's name leaves the league.
 
 **The season chart shows at most ten players and you**, so that a league of 100 stays readable.
+
+## 2026-12-23: Saved first, then fresh
+
+**Screens that only show something draw the copy on the device at once, and are drawn again only when the server's answer is different.** Measured on the live app, every screen showed grey boxes for 130 to 490 ms on a laptop, also when it had just been open, and drawing took almost none of that. The app also starts from its saved copy. Rejected: keeping answers on the server longer, because the trip itself is most of the wait.
+
+**The picks form always waits for the server.** Drawing it twice could interrupt somebody who is choosing.
+
+**Light or dark belongs to the device.** It is not stored on the server and stays after signing out.

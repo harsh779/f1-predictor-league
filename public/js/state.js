@@ -1,5 +1,5 @@
 import { events, getSaved, getWithAge } from './api.js';
-import { setServerTime } from './format.js';
+import { now, setServerTime } from './format.js';
 import { dressFor } from './theme.js';
 
 /** `me.member`: was invited and sees the league. `me.playing`: confirmed to play this season. Everybody else only watches. */
@@ -10,14 +10,22 @@ export async function membershipChanged() {
   events.dispatchEvent(new Event('membership'));
 }
 
+// The time of the answer is not part of the race: without it two equal answers are equal.
+const withoutClock = ({ serverTime, ...race }) => race;
 let asking = null; // the app and the screen it opens with ask at the same time, but the server only once
-export async function nextRace(signal) {
+export async function nextRace(signal, { saved = false } = {}) {
+  if (saved) {
+    const { data } = await getWithAge('/api/next-race', { saved });
+    if (data.status === 'open' && new Date(data.lockTime) <= now()) throw new Error('The saved race is over.');
+    dressFor(data);
+    return withoutClock(data);
+  }
   asking ||= getWithAge('/api/next-race').finally(() => { asking = null; });
   const { data, isStale } = await asking;
   signal?.throwIfAborted();
   if (!isStale) setServerTime(data.serverTime);
   dressFor(data);
-  return data;
+  return withoutClock(data);
 }
 
 /**
@@ -25,14 +33,22 @@ export async function nextRace(signal) {
  * could not be asked and there is no copy for exactly this race, so nobody may be
  * told that they have, or have not, submitted.
  */
-export async function myPicks(race, signal) {
+export async function myPicks(race, signal, asked = askForPicks(signal)) {
+  const [submitted, draft] = await asked;
   const own = data => (data && data.season === race.season && data.race_slug === race.slug ? data : null);
-  const read = path => getWithAge(path, { signal }).then(({ data, isStale }) => ({ value: own(data), unknown: !own(data) && (isStale || data !== null) }), error => {
-    if (error.status === 401 || error.name === 'AbortError') throw error;
-    return { value: null, unknown: true };
+  const read = ({ data, isStale, failed }) => ({ value: own(data), unknown: failed || (!own(data) && (isStale || data !== null)) });
+  return { submitted: read(submitted).value, draft: read(draft).value, unknown: read(submitted).unknown };
+}
+
+/** Asked at the same time as the race, so that a screen waits once and not twice. */
+export function askForPicks(signal, { saved = false } = {}) {
+  const ask = path => getWithAge(path, { signal, saved }).then(answer => (saved ? { ...answer, isStale: false } : answer), error => {
+    if (saved || error.status === 401 || error.name === 'AbortError') throw error;
+    return { data: null, failed: true };
   });
-  const [submitted, draft] = await Promise.all([read('/api/my-prediction'), read('/api/draft-picks')]);
-  return { submitted: submitted.value, draft: draft.value, unknown: submitted.unknown };
+  const asked = Promise.all([ask('/api/my-prediction'), ask('/api/draft-picks')]);
+  asked.catch(() => {}); // reported to whoever waits for it
+  return asked;
 }
 
 export const teamByName = name => {

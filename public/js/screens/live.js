@@ -33,7 +33,7 @@ export default {
     nextRace(signal).catch(() => {}); // for the colours of the race, when the app opens here
     const results = shared(() => getSaved('/api/live/results', { signal }));
     root.append(top, card('Session results', past));
-    load(past, signal, results, pastSessions);
+    load(past, signal, ({ saved }) => (saved ? getSaved('/api/live/results', { saved }) : results()), pastSessions, { instant: true });
 
     let timer; let mode = null; let feeds = null; let last = null; let failures = 0; let running = null;
     const tick = async () => {

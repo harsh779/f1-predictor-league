@@ -160,6 +160,59 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.context().close();
   });
 
+  await t.test('screens show what is saved at once, then what is new, and a wrong copy never stays', async () => {
+    const page = await open('#/standings');
+    await go(page, 'calendar'); await go(page, 'home');
+    // The server is slow now. What was seen before must be there without waiting.
+    await page.route(/\/api\//, async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.continue(); });
+    for (const [id, what] of [['standings', '.table-league'], ['calendar', '.calendar'], ['home', '.hero h1']]) {
+      const started = Date.now();
+      await page.evaluate(h => { location.hash = h; }, `#/${id}`);
+      await page.locator(`.screen-${id} ${what}`).waitFor();
+      assert.ok(Date.now() - started < 700, `${id} took ${Date.now() - started} ms`);
+    }
+    const started = Date.now();
+    await page.reload(); await page.locator('.hero h1').waitFor();
+    assert.ok(Date.now() - started < 1400, `the app opened after ${Date.now() - started} ms`);
+    // A draft from another device replaces the saved answer. The hero is drawn once more, with one countdown.
+    mock.state.draft = { p1: 'George Russell' };
+    await page.reload(); await page.getByText('1 of 15 chosen, not submitted yet.').waitFor();
+    assert.equal(await page.locator('.countdown').count(), 1);
+    // Picks can be changed, so the form waits for the server.
+    await page.evaluate(() => { location.hash = '#/predict'; }); await page.waitForTimeout(300);
+    assert.equal(await page.locator('.pick-form').count(), 0);
+    await page.locator('.pick-form').waitFor();
+    // Signed out on the server meanwhile: the saved league does not stay on the screen.
+    mock.state.signedIn = false;
+    await page.reload(); await page.locator('.auth').waitFor();
+    assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('league:last:/api/me')).length), 0);
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
+  await t.test('light or dark can be chosen, stays after a restart and signing out, and Automatic follows the device', async () => {
+    const page = await open('#/more');
+    const mode = () => page.evaluate(() => [document.documentElement.dataset.mode, getComputedStyle(document.body).backgroundColor === 'rgb(255, 255, 255)' ? 'light' : 'dark']);
+    const both = async (name, step) => { await step?.(); await page.waitForFunction(m => document.documentElement.dataset.mode === m, name); assert.deepEqual(await mode(), [name, name]); };
+    assert.equal(await page.getByRole('radio', { name: 'Automatic' }).isChecked(), true);
+    await both('light');
+    await both('dark', () => page.getByText('Dark', { exact: true }).click());
+    await shot(page, 'appearance-dark-390', false);
+    await page.reload(); await ready(page);
+    await both('dark'); assert.equal(await page.getByRole('radio', { name: 'Dark' }).isChecked(), true);
+    await page.goto(`${BASE}/privacy.html`); await both('dark');
+    await page.goto(`${BASE}/#/more`); await ready(page);
+    await page.getByRole('button', { name: /^Sign out/ }).click();
+    await page.locator('.auth').waitFor(); await both('dark');
+    mock.state.signedIn = true; await page.goto(`${BASE}/?again#/more`); await ready(page);
+    await both('light', () => page.getByText('Light', { exact: true }).click());
+    await page.emulateMedia({ colorScheme: 'dark' }); await page.waitForTimeout(100); await both('light');
+    await both('dark', () => page.getByText('Automatic', { exact: true }).click());
+    await both('light', () => page.emulateMedia({ colorScheme: 'light' }));
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
   await t.test('the season is drawn, and a result is shared as a picture without other names', async () => {
     const page = await open('#/standings', {}, { before: context => context.addInitScript(() => { navigator.canShare = () => Boolean(window.shareMenu); navigator.share = async data => { window.shared = data.files[0].type; }; }) });
     await page.getByText('Asha Rao leads by 6 points').waitFor();

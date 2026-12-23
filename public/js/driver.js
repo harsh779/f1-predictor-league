@@ -13,7 +13,7 @@ export function openDriver(name) {
   const abort = new AbortController();
   const known = driverByName(name);
   const dialog = openDialog({ title: name, size: 'small', onClose: () => abort.abort() });
-  load(dialog.body, abort.signal, () => getSaved(`/api/driver-stats/${encodeURIComponent(name)}`, { signal: abort.signal }), s => {
+  load(dialog.body, abort.signal, ask => getSaved(`/api/driver-stats/${encodeURIComponent(name)}`, ask), s => {
     const age = s.dateOfBirth ? Math.floor((Date.now() - new Date(s.dateOfBirth)) / 31557600000) : null;
     const facts = [['Championships', s.championships], ['Wins', s.wins], ['Podiums', s.podiums], ['Poles', s.poles], ['Races', s.totalRaces], ['Debut', s.debut]];
     return h('div', { class: 'driver-profile' },
@@ -25,5 +25,5 @@ export function openDriver(name) {
       s.rookie ? h('p', { class: 'notice' }, 'Rookie season.') : h('dl', { class: 'stat-grid' },
         facts.map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value ?? 'n/a')))),
       s.asOf && h('p', { class: 'fine' }, `Career totals as of ${monthYear(s.asOf)}`));
-  });
+  }, { instant: true });
 }

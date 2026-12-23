@@ -48,10 +48,10 @@ export function classification(data, filename) {
     }))));
 }
 
-export const fetchResult = (filename, signal) => getSaved(`/api/live/results/${encodeURIComponent(filename)}`, { signal });
+export const fetchResult = (filename, signal, saved = false) => getSaved(`/api/live/results/${encodeURIComponent(filename)}`, { signal, saved });
 
 export function openResult(session) {
   const abort = new AbortController();
   const dialog = openDialog({ title: `${session.meeting}: ${sessionName(session)}`, size: 'wide', onClose: () => abort.abort() });
-  load(dialog.body, abort.signal, () => fetchResult(session.filename, abort.signal), data => classification(data, session.filename));
+  load(dialog.body, abort.signal, ({ saved }) => fetchResult(session.filename, abort.signal, saved), data => classification(data, session.filename), { instant: true });
 }

@@ -9,7 +9,7 @@ export default {
   render(root, { signal }) {
     const body = h('div');
     root.append(pageHead(`${state.config.season} calendar`, 'Times are in your own time zone.'), body);
-    load(body, signal, async () => ({ races: await getSaved('/api/calendar', { signal }), next: await nextRace(signal).catch(() => null) }), ({ races, next }) => {
+    load(body, signal, async ask => { const [races, next] = await Promise.all([getSaved('/api/calendar', ask), nextRace(signal, ask).catch(() => null)]); return { races, next }; }, ({ races, next }) => {
       if (!races.length) return emptyState('The calendar is not published yet');
       const current = next?.status !== 'season_complete' && next?.round;
       return [h('p', { class: 'muted' }, `${plural(races.length, 'round')}, ${races.filter(r => r.hasSprint).length} with a Sprint.`),
@@ -21,6 +21,6 @@ export default {
               h('span', { class: 'race-dates' }, dateRange(r.sessions)), chevron()),
             h('ul', { class: 'schedule' }, sessionList(r.sessions).map(s => h('li', {}, h('span', {}, s.label), h('time', { datetime: s.time }, dateTime(s.time)))))));
         }))];
-    }, { rows: 10 });
+    }, { rows: 10, instant: true });
   }
 };
