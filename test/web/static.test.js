@@ -10,7 +10,12 @@ const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 test('the offline shell lists every page file exactly once', () => {
   const shell = [...read('/sw.js').match(/const SHELL = \[([\s\S]*?)\]/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
-  assert.deepEqual([...shell].sort(), files.filter(f => !['/sw.js', '/js/package.json'].includes(f) && !/^\/google\w+\.html$/.test(f)).sort()); // Google's proof of ownership is not a page
+  assert.deepEqual([...shell].sort(), files.filter(f => !['/sw.js', '/js/package.json', '/fonts/OFL.txt'].includes(f) && !/^\/google\w+\.html$/.test(f)).sort()); // Google's proof of ownership is not a page
+});
+test('the first visit asks for every script at once, and for nothing from other servers', () => {
+  const html = read('/index.html');
+  assert.deepEqual([...html.matchAll(/modulepreload" href="([^"]+)"/g)].map(m => m[1]).sort(), files.filter(f => f.startsWith('/js/') && f.endsWith('.js') && f !== '/js/mode.js').sort());
+  for (const page of ['/index.html', '/privacy.html', '/css/base.css', '/css/components.css', '/css/screens.css']) assert.doesNotMatch(read(page), /(?:src|href)="https?:[^"]*"[^>]*(?:stylesheet|script)|stylesheet" href="http|url\(http/, page);
 });
 test('pages never build markup from strings', () => {
   for (const f of files.filter(f => f.endsWith('.js'))) assert.doesNotMatch(read(f), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(/, f);
@@ -21,7 +26,7 @@ test('the shell has no inline scripts, handlers or styles, and allows zoom', () 
   assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)/i);
 });
 test('no season year is written into the page', () => {
-  for (const f of files.filter(f => /\.(js|html|css|json)$/.test(f) && f !== '/js/format.js')) assert.doesNotMatch(read(f).replace(/Last changed on \d+ \w+ \d{4}/, ''), /\b202\d\b/, f);
+  for (const f of files.filter(f => /\.(js|html|css|json)$/.test(f) && f !== '/js/format.js')) assert.doesNotMatch(read(f).replace(/unicode-range:[^;]+/g, '').replace(/Last changed on \d+ \w+ \d{4}/, ''), /\b202\d\b/, f);
 });
 test('every module import resolves to a real export', () => {
   for (const f of files.filter(f => f.startsWith('/js/') && f.endsWith('.js'))) {

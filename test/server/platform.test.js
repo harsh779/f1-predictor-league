@@ -204,3 +204,40 @@ test('the board is fresh, says when Formula 1 is silent, and asks many viewers t
     app.world.now = start - 60 * 60_000; assert.equal((await board()).nextMs, 60_000);
     app.world.now = start - 5 * 60_000; assert.equal((await board()).nextMs, 10_000, 'just before a session');
 });
+
+test('answers are remembered until something is written, never across a write, and not right after a start', async () => {
+    const { rememberReads } = require('../../src/db');
+    let clock = 0; let trips = 0; let value = 'old'; let hold = null;
+    const memory = rememberReads({ now: () => clock, startsAt: 100, all: async () => { trips += 1; const seen = value; if (hold) await hold; return [{ value: seen }]; } });
+    const ask = async () => (await memory.cached.get('SELECT ?', [1])).value;
+    await ask(); await ask();
+    assert.equal(trips, 2, 'the process that is being replaced may still write');
+    clock = 200;
+    await ask(); (await memory.cached.get('SELECT ?', [1])).value = 'changed by the caller'; assert.equal(await ask(), 'old');
+    assert.equal(trips, 3);
+    // Read before the write, answered after it: must not be remembered.
+    let release; hold = new Promise(resolve => { release = resolve; });
+    await memory.writes(async () => {});
+    const early = ask();
+    await memory.writes(async () => { value = 'new'; });
+    release(); hold = null;
+    assert.equal(await early, 'old'); assert.equal(await ask(), 'new');
+    // Read while a write is under way that fails half way.
+    await memory.writes(async () => { await ask(); value = 'newer'; throw new Error('lost'); }).catch(() => {});
+    assert.equal(await ask(), 'newer');
+    const before = trips; clock += 60 * 60_000; await ask(); assert.equal(trips, before + 1, 'an hour at most');
+});
+
+test('showing the league again asks the database nothing', async t => {
+    const app = await startApp(); t.after(app.stop);
+    const ann = await app.addPlayer('Ann');
+    const paths = ['/api/me', '/api/my-prediction', '/api/draft-picks', '/api/season-picks', '/api/season-leaderboard', '/api/season-progress', '/api/seasons', `/api/players/${ann.id}/scores`];
+    for (const path of paths) await app.get(path, { as: ann }); // the first ones also save the calendar, which is a write
+    const first = []; for (const path of paths) first.push((await app.get(path, { as: ann })).json);
+    let trips = 0; const asked = [];
+    const { cached } = app.db; const [get, all] = [app.db.get, app.db.all];
+    app.db.get = (...a) => { trips += 1; asked.push(a[0]); return get(...a); }; app.db.all = (...a) => { trips += 1; asked.push(a[0]); return all(...a); };
+    assert.ok(cached);
+    const again = []; for (const path of paths) again.push((await app.get(path, { as: ann })).json);
+    assert.deepEqual(again, first); assert.equal(trips, 0, asked.join('; '));
+});

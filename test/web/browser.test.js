@@ -178,14 +178,44 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     mock.state.draft = { p1: 'George Russell' };
     await page.reload(); await page.getByText('1 of 15 chosen, not submitted yet.').waitFor();
     assert.equal(await page.locator('.countdown').count(), 1);
-    // Picks can be changed, so the form waits for the server.
-    await page.evaluate(() => { location.hash = '#/predict'; }); await page.waitForTimeout(300);
-    assert.equal(await page.locator('.pick-form').count(), 0);
-    await page.locator('.pick-form').waitFor();
     // Signed out on the server meanwhile: the saved league does not stay on the screen.
     mock.state.signedIn = false;
     await page.reload(); await page.locator('.auth').waitFor();
     assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('league:last:/api/me')).length), 0);
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
+  await t.test('Predict opens at once and in place, and neither a slow answer nor another device costs a pick', async () => {
+    const page = await open('#/predict', { draft: { p1: 'Max Verstappen', p2: 'Lando Norris' }, seasonPicks: { season_driver: 'Max Verstappen', season_constructor: 'McLaren' } });
+    await go(page, 'home');
+    await page.route(/\/api\//, async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.continue(); });
+    // Meanwhile another device changed the draft.
+    mock.state.draft = { season: 2027, p1: 'George Russell', p2: 'Oscar Piastri', saved_at: new Date().toISOString() };
+    mock.state.posts = [];
+    await page.evaluate(() => { window.jumps = 0; new PerformanceObserver(list => list.getEntries().forEach(e => { window.jumps += e.value; })).observe({ type: 'layout-shift' }); });
+    const started = Date.now();
+    await page.evaluate(() => { location.hash = '#/predict'; });
+    await page.locator('#pick-p1.is-set').waitFor();
+    assert.ok(Date.now() - started < 700, `Predict took ${Date.now() - started} ms`);
+    assert.equal(await page.locator('.submit-bar button').isDisabled(), true, 'nothing is submitted before the server answered');
+    await page.click('#pick-p1'); await choose(page, 'Charles Leclerc');
+    assert.match(await page.innerText('#pick-p1'), /Charles Leclerc/);
+    await page.click('#pick-p3'); // this list is still open when the answer comes
+    await page.waitForFunction(() => /Oscar Piastri/.test(document.querySelector('#pick-p2').textContent));
+    await choose(page, 'Lewis Hamilton');
+    await page.getByText(/Draft saved/).waitFor();
+    assert.deepEqual(['p1', 'p2', 'p3'].map(id => mock.state.draft[id]), ['Charles Leclerc', 'Oscar Piastri', 'Lewis Hamilton'], 'the choice made here, on top of the other device');
+    assert.equal(await page.locator('.submit-bar button').isDisabled(), false);
+    assert.ok(await page.evaluate(() => window.jumps) < 0.02, `the page jumped by ${await page.evaluate(() => window.jumps)}`);
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.screen-predict h1, .card-champions h2')].map(e => e.tagName)), ['H2', 'H1'], 'the open champion picks come first');
+    // Gone before the answer: the choice waits on this device and is saved next time.
+    await go(page, 'home');
+    await page.evaluate(() => { location.hash = '#/predict'; }); await page.locator('#pick-p10').click(); await choose(page, 'Pierre Gasly');
+    await page.evaluate(() => { location.hash = '#/rules'; }); await page.waitForTimeout(100);
+    await page.unroute(/\/api\//);
+    await go(page, 'predict'); await page.getByText(/Draft saved/).waitFor();
+    assert.equal(mock.state.draft.p10, 'Pierre Gasly'); assert.equal(mock.state.draft.p1, 'Charles Leclerc');
     assert.deepEqual(page.problems, []);
     await page.context().close();
   });

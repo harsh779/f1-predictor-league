@@ -12,7 +12,7 @@ module.exports = function playerRoutes({ config, league, players, invites, push,
     };
 
     router.get('/api/me', requirePlayer, async (req, res) => res.json({
-        ...req.player, playing: req.player.member && await league.isPlaying(req.player.id), prizeText: req.player.member ? config.seasonData.prizeText || null : null
+        ...req.player, playing: req.player.member && await league.showsAsPlaying(req.player.id), prizeText: req.player.member ? config.seasonData.prizeText || null : null
     }));
     router.post('/api/join', requirePlayer, writeLimiter, async (req, res) => {
         if (!req.player.member) await invites.redeem(req.body?.code, await players.byId(req.player.id));

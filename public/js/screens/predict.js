@@ -1,5 +1,5 @@
 import { h, fill, icon } from '../dom.js';
-import { getSaved, post, remember } from '../api.js';
+import { getSaved, post, readSaved, remember } from '../api.js';
 import { askForPicks, driverByName, membershipChanged, myPicks, nextRace, state, teamByName } from '../state.js';
 import { dateTime, shortRace, time } from '../format.js';
 import { countdownView, emptyState, linkButton, load, pageHead, segments, teamBar, busy } from '../ui.js';
@@ -36,18 +36,31 @@ export default {
       load(body, signal, () => nextRace(signal), race => (race.status === 'season_complete' ? view({ race }) : playCard(race, start)), { rows: 5 });
       return;
     }
-    const reload = () => load(body, signal, async () => {
-      const picks = askForPicks(signal);
-      const race = await nextRace(signal);
+    // The form opens with what this device has. Until the server has answered it neither saves nor submits.
+    let form = null; let shown = null;
+    const draw = (data, waiting = false) => {
+      form = null; shown = data;
+      return view(data, signal, reload, made => { form = made; }, waiting);
+    };
+    let copy = false; // whether the answer being drawn is only this device's
+    const reload = ({ instant = false } = {}) => load(body, signal, async ask => {
+      copy = Boolean(ask.saved);
+      const picks = askForPicks(signal, ask);
+      const race = await nextRace(signal, ask);
       if (race.status === 'season_complete') return { race };
-      return { race, ...await myPicks(race, signal, picks) };
-    }, data => view(data, signal, reload), { rows: 8 });
-    reload();
-    load(champions, signal, () => getSaved('/api/season-picks', { signal }), data => {
-      // While still open, the season picks come first so they are not missed.
-      if (!data.seasonLocked) root.insertBefore(champions, body);
-      return championCard(data);
-    }, { rows: 2 });
+      const data = { race, ...await myPicks(race, signal, picks) };
+      if (ask.saved && data.unknown) throw new Error('The saved picks are for another race.');
+      return data;
+    }, data => draw(data, copy), { rows: 8, instant, refresh: data => {
+      if (form && data.race.slug === shown.race.slug && data.race.status === 'open' && data.race.hasSprint === shown.race.hasSprint) form.refresh(data);
+      else if (JSON.stringify(data) !== JSON.stringify(shown)) fill(body, draw(data));
+    } });
+    reload({ instant: true });
+    // While still open, the season picks come first so they are not missed. Their place is known before anything is drawn.
+    const settle = data => { if (data.seasonLocked) root.append(champions); else if (body.previousSibling !== champions) root.insertBefore(champions, body); };
+    settle(readSaved('/api/season-picks')?.data || {});
+    let champion = null; let championCopy = false;
+    load(champions, signal, ask => { championCopy = Boolean(ask.saved); return getSaved('/api/season-picks', ask); }, data => { settle(data); champion = championCard(data, championCopy); return champion.el; }, { rows: 3, instant: true, refresh: data => { settle(data); champion.refresh(data); } });
   }
 };
 
@@ -67,10 +80,10 @@ function playCard(race, start) {
       linkButton('#/standings', 'Just follow the league', 'secondary')))];
 }
 
-function view({ race, submitted, draft, unknown }, signal, reload) {
+function view({ race, submitted, draft, unknown }, signal, reload, ready, waiting) {
   if (race.status === 'season_complete') return emptyState(`The ${race.season} season is complete`, 'Picks open again when the next season starts.', linkButton('#/standings', 'Final standings'));
   if (race.status === 'locked') return lockedView(race, submitted, unknown);
-  return formView(race, { submitted, draft, unknown }, signal, reload);
+  return formView(race, { submitted, draft, unknown }, signal, reload, ready, waiting);
 }
 
 function lockedView(race, submitted, unknown) {
@@ -84,15 +97,18 @@ function lockedView(race, submitted, unknown) {
   ];
 }
 
-function formView(race, { submitted, draft, unknown }, signal, reload) {
+function formView(race, answer, signal, reload, ready, waiting) {
   const ids = requiredFields(race.hasSprint);
   const localKey = `league:draft:${state.me.id}:${race.season}:${race.slug}`;
   const local = (() => { try { return JSON.parse(localStorage.getItem(localKey)); } catch { return null; } })();
   // The newest work wins: unsent changes made after a submission are not lost.
-  const newerDraft = draft?.saved_at && (!submitted?.submitted_at || draft.saved_at > submitted.submitted_at) && (!submitted || submitted.submitted_at);
-  const start = local || (newerDraft ? draft : null) || submitted || draft || {};
-  const picks = only(start, ids);
-  let sent = submitted ? only(submitted, ids) : null;
+  const newest = ({ submitted, draft }) => {
+    const newerDraft = draft?.saved_at && (!submitted?.submitted_at || draft.saved_at > submitted.submitted_at) && (!submitted || submitted.submitted_at);
+    return only(local || (newerDraft ? draft : null) || submitted || draft || {}, ids);
+  };
+  const picks = newest(answer);
+  let sent = answer.submitted ? only(answer.submitted, ids) : null;
+  const touched = new Set(); // chosen before the server answered
   let timer = null;
 
   const groups = h('div', { class: 'pick-groups' });
@@ -118,6 +134,7 @@ function formView(race, { submitted, draft, unknown }, signal, reload) {
     }
   };
   const changed = () => {
+    if (waiting) { draw(); return; }
     localStorage.setItem(localKey, JSON.stringify(picks));
     clearTimeout(timer);
     timer = setTimeout(saveDraft, 700);
@@ -134,17 +151,20 @@ function formView(race, { submitted, draft, unknown }, signal, reload) {
     return h('div', { class: 'field' },
       h('span', { class: 'field-label', id: `label-${id}` }, h('span', { class: 'code' }, code), label),
       h('button', { class: ['pick', value && 'is-set'], type: 'button', id: `pick-${id}`, 'aria-haspopup': 'dialog', 'aria-labelledby': `label-${id} value-${id}`,
-        on: { click: () => openPicker({ title: label, type, value, taken, onPick: name => { picks[id] = name; changed(); document.getElementById(`pick-${id}`)?.focus(); } }) } },
+        on: { click: () => openPicker({ title: label, type, value, taken, onPick: name => { picks[id] = name; if (waiting) touched.add(id); changed(); document.getElementById(`pick-${id}`)?.focus({ preventScroll: true }); } }) } },
       color && teamBar(color), h('span', { id: `value-${id}` }, value || 'Choose'), icon(value ? 'check' : 'plus')));
   };
 
   const draw = () => {
     fill(groups, GROUPS.map(g => h('section', { class: ['card', g.fields.length > 4 && 'card-wide'] }, h('h2', { class: 'card-title' }, g.title), inPlay(g, race.hasSprint).map(f => field(f, g.group)))));
+    summary();
+  };
+  const summary = () => {
     const done = filledCount(picks, race.hasSprint);
     progressText.textContent = `${done} of ${ids.length} chosen`;
     progress.value = done;
     const upToDate = sent && same(sent, picks, ids);
-    submit.disabled = Boolean(upToDate);
+    submit.disabled = Boolean(waiting || upToDate);
     submit.textContent = upToDate ? 'Submitted' : sent ? 'Submit changes' : 'Submit picks';
   };
 
@@ -181,29 +201,49 @@ function formView(race, { submitted, draft, unknown }, signal, reload) {
     draw();
   } } }, groups, h('div', { class: 'submit-bar' }, h('div', { class: 'submit-info' }, h('div', {}, progressText, ' ', status), progress), submit));
 
-  const flush = () => { if (timer) saveDraft(true); };
+  // Leaving before the server answered: what was just chosen is kept on this device.
+  const flush = () => { if (timer) saveDraft(true); else if (waiting && touched.size) localStorage.setItem(localKey, JSON.stringify(picks)); };
   window.addEventListener('pagehide', flush, { signal });
   signal.addEventListener('abort', flush);
-  if (local) timer = setTimeout(saveDraft, 300);
-  if (sent && same(sent, picks, ids)) say('Your submitted picks', 'ok');
-  else if (sent) say('You have changes you have not submitted', 'warn');
-  else if (unknown) say('We could not check whether you already submitted', 'warn');
-  else if (draft) say('Draft restored, not submitted', 'ok');
+  const heading = ({ name, round, lockTime }) => pageHead(shortRace(name), `Round ${round}. Locks ${dateTime(lockTime)}.`, countdownView(lockTime, signal, reload));
+  let head = heading(race);
+  const describe = ({ draft, unknown }) => {
+    if (sent && same(sent, picks, ids)) say('Your submitted picks', 'ok');
+    else if (sent) say('You have changes you have not submitted', 'warn');
+    else if (unknown) say('We could not check whether you already submitted', 'warn');
+    else if (draft) say('Draft restored, not submitted', 'ok');
+    else say('Your choices are saved as a draft');
+  };
+  const settled = () => { if (local) timer = setTimeout(saveDraft, 300); };
+  if (!waiting) settled();
+  describe(answer);
   draw();
+  ready({
+    /** The server's answer, with what was chosen meanwhile on top. */
+    refresh(fresh) {
+      const [before, base] = [{ ...picks }, newest(fresh)];
+      waiting = false;
+      if (fresh.race.lockTime !== race.lockTime) { const moved = heading(fresh.race); head.replaceWith(moved); head = moved; }
+      sent = fresh.submitted ? only(fresh.submitted, ids) : null;
+      ids.forEach(id => { if (!touched.has(id)) picks[id] = base[id]; });
+      if (touched.size) { changed(); return; }
+      settled();
+      describe(fresh);
+      if (same(before, picks, ids)) summary(); else draw();
+    }
+  });
 
-  return [
-    pageHead(shortRace(race.name), `Round ${race.round}. Locks ${dateTime(race.lockTime)}.`, countdownView(race.lockTime, signal, reload)),
-    form
-  ];
+  return [head, form];
 }
 
-function championCard(data) {
+function championCard(data, waiting) {
   const { rules, season } = state.config;
   const ids = ['season_driver', 'season_constructor'];
   let saved = only(data, ids);
   const picks = { ...saved };
   let problem = null;
   let saving = false;
+  const touched = new Set(); // chosen before the server answered
   const el = h('section', { class: 'card card-champions' });
   const isSaved = () => same(saved, picks, ids);
 
@@ -219,7 +259,7 @@ function championCard(data) {
       h('span', { class: 'field-label', id: `label-${id}` }, h('span', { class: 'code' }, `+${points}`), label),
       data.seasonLocked ? h('p', { class: 'pick is-set is-locked' }, h('span', {}, saved[id] || 'No pick'), icon('lock'))
         : h('button', { class: ['pick', picks[id] && 'is-set'], type: 'button', id: `pick-${id}`, 'aria-haspopup': 'dialog', 'aria-labelledby': `label-${id} value-${id}`,
-          on: { click: () => openPicker({ title: label, type, value: picks[id], onPick: name => { picks[id] = name; problem = null; draw(); if (picks.season_driver && picks.season_constructor) save(); } }) } },
+          on: { click: () => openPicker({ title: label, type, value: picks[id], onPick: name => { picks[id] = name; if (waiting) touched.add(id); problem = null; draw(); if (picks.season_driver && picks.season_constructor) save(); } }) } },
         h('span', { id: `value-${id}` }, picks[id] || 'Choose'), picks[id] && picks[id] === saved[id] ? icon('check') : !picks[id] && icon('plus')));
     fill(el, h('h2', { class: 'card-title' }, `${season} world champions`),
       h('p', { class: 'muted' }, data.seasonLocked ? 'Locked for the season.' : data.seasonLockTime ? `Two picks for the whole season. They lock ${dateTime(data.seasonLockTime)}.` : 'Two picks for the whole season. The lock time is not confirmed yet.'),
@@ -227,7 +267,7 @@ function championCard(data) {
       statusLine());
   };
   async function save() {
-    if (saving) return;
+    if (saving || waiting) return;
     saving = true;
     problem = null;
     const sending = { ...picks };
@@ -244,5 +284,16 @@ function championCard(data) {
     if (!problem && !isSaved() && picks.season_driver && picks.season_constructor) save();
   }
   draw();
-  return el;
+  return {
+    el,
+    refresh(fresh) {
+      const before = JSON.stringify([data, picks]);
+      waiting = false;
+      data = fresh;
+      saved = only(fresh, ids);
+      ids.forEach(id => { if (!touched.has(id) || fresh.seasonLocked) picks[id] = saved[id]; });
+      if (touched.size && !fresh.seasonLocked && !isSaved() && picks.season_driver && picks.season_constructor) save();
+      else if (JSON.stringify([data, picks]) !== before) draw();
+    }
+  };
 }

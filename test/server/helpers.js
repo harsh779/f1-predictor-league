@@ -47,7 +47,7 @@ const weekend = (season, slug, sessions) => ({ season, slug, sessions });
 async function startApp({ season = 2026, now = Date.UTC(season, 2, 1), calendar = makeCalendar(season), dbFile, databaseUrl, discord = false, config: extra = {} } = {}) {
     const dir = dbFile || databaseUrl ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'f1-league-'));
     const url = databaseUrl || `file:${dbFile || path.join(dir, 'test.db')}`;
-    const db = openDatabase({ url });
+    const db = openDatabase({ url, rememberFrom: 0 }); // from the start, so that every test would notice an old answer
     await migrate(db, quiet);
     await db.run("INSERT INTO seasons (season, status) VALUES (?, 'open') ON CONFLICT DO NOTHING", [season]);
 
@@ -86,8 +86,10 @@ async function startApp({ season = 2026, now = Date.UTC(season, 2, 1), calendar 
     // Lets a request without `as` pass as somebody who is signed in.
     const { isKnown } = services.players;
     services.players.isKnown = async authId => authId === 'google_visitor' || isKnown(authId);
-    const { byAuthId } = services.players;
-    services.players.byAuthId = async authId => (authId === 'google_visitor' ? { id: 0, name: 'Visitor', auth_id: authId, member: 1 } : byAuthId(authId));
+    for (const lookup of ['byAuthId', 'bySession']) {
+        const real = services.players[lookup];
+        services.players[lookup] = async authId => (authId === 'google_visitor' ? { id: 0, name: 'Visitor', auth_id: authId, member: 1 } : real(authId));
+    }
     const server = await new Promise(resolve => { const listener = createApp(services).listen(0, '127.0.0.1', () => resolve(listener)); });
     const base = `http://127.0.0.1:${server.address().port}`;
 

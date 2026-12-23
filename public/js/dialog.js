@@ -25,7 +25,7 @@ export function openDialog({ title, size = '', content, onClose }) {
   dialog.addEventListener('close', () => {
     dialog.remove();
     onClose?.();
-    if (opener?.isConnected) opener.focus();
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
   });
   if (content) handle.set(typeof content === 'function' ? content(handle) : content);
   document.body.append(dialog);

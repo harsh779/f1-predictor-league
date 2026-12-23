@@ -149,6 +149,14 @@ source would have discarded all of that for no benefit.
 
 **Screens that only show something draw the copy on the device at once, and are drawn again only when the server's answer is different.** Measured on the live app, every screen showed grey boxes for 130 to 490 ms on a laptop, also when it had just been open, and drawing took almost none of that. The app also starts from its saved copy. Rejected: keeping answers on the server longer, because the trip itself is most of the wait.
 
-**The picks form always waits for the server.** Drawing it twice could interrupt somebody who is choosing.
+**The picks form opens from the copy too, but does not save or submit before the server has answered.** The answer is put under what was chosen meanwhile, field by field, so neither a slow line nor a second device costs a pick. The form is not drawn again under somebody's fingers.
 
 **Light or dark belongs to the device.** It is not stored on the server and stays after signing out.
+
+## 2026-12-23: Fewer trips to the database
+
+**`db.cached` remembers reads until this process writes anything, then forgets all of them** (`src/db.js`). Requests that ask the database took about 270 ms from India, requests that do not about 100 ms. Every request of a signed-in person made two trips or more. It works because one process does all the writing. It is used only for what is shown; locks, scoring, submitting and jobs ask the database itself. Rejected: remembering single tables with their own rules, because one forgotten rule would show old picks. Rejected: a local copy of the whole database, because the free disk is empty after every restart.
+
+After changing data by hand, for example with `scripts/restore-backup.js`, restart the service.
+
+**The font is part of the app.** Before, the first text waited for Google's servers, which also learned about every visit.

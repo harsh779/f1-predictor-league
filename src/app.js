@@ -22,7 +22,7 @@ const careers = require('./data/driver-careers.json');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
 const CSP = [
-    "default-src 'self'", "script-src 'self'", "style-src 'self' https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com",
+    "default-src 'self'", "script-src 'self'", "style-src 'self'", "font-src 'self'",
     "img-src 'self' data: https:", "connect-src 'self'", "media-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'"
 ].join('; ');
 
