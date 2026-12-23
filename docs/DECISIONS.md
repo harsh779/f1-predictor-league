@@ -178,3 +178,17 @@ After changing data by hand, for example with `scripts/restore-backup.js`, resta
 **A chosen name must not look like anybody else's,** also not like somebody's from an earlier season, and is no longer replaced by Google's at the next sign-in. A number is unique, enforced by the database. Rejected: photos, because they need storage and somebody who checks them.
 
 **Every number is tested twice.** `test/server/profile.test.js` counts all profiles again after each of the 24 races, in a different way and from the stored rows.
+
+## 2026-12-23: Attacks as tests
+
+`test/stress` attacks the app instead of checking it: a second calculator against thousands of random races, every request in every role with wrong content, long random sequences of a whole league's actions, a crowd at the lock, a backup restored into an empty database, and somebody who taps everything while the network fails (`monkey.test.js`, needs Chrome). `SEED=1-200` runs more. A failure prints its seed, and the seed repeats it.
+
+**The sequences compare remembered answers with the database after every step.** This is the safety net for `db.cached`. It was tested by breaking the memory on purpose.
+
+**The server decides which choice of a pick is the newest** (`src/changes.js`). A device sends only what was changed, with the moment of each change, and keeps it until an answer comes (`public/js/unsent.js`). Rejected on the same day, each after a review found a way to lose picks: keeping the whole set on the device, and letting the device guess what another device did. `test/stress/devices.test.js` plays random stories of two devices on a bad line; the last choice of every pick must count.
+
+**A submission counts from the moment the button was pressed** (`predictions.chosen_at`). It always counts as a whole, and picks chosen after that moment stay as a draft over it, whichever request arrives first. Of two submissions the one pressed last counts, because a hanging request can arrive after a newer one. This happens in one transaction. Rejected after a review: letting the form wait for its drafts before it submits. A slow draft could then hold a submission until after the lock.
+
+**A failed read is never the server's answer.** The form then stays open for choosing, sends nothing, and asks again until the server can say what it has.
+
+**Only members choose a name, colour and number.** The answers about taken names and numbers name members.

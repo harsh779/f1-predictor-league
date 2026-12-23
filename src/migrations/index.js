@@ -8,7 +8,8 @@ const MIGRATIONS = [
     require('./005-members'),
     require('./006-score-details'),
     require('./007-invitations'),
-    require('./008-profiles')
+    require('./008-profiles'),
+    require('./009-change-times')
 ];
 
 /** Apply each migration once, in order, inside its own transaction. */

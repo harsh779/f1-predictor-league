@@ -32,6 +32,21 @@ session that introduced the practice and back-fills that day's commits.
 - The page before signing in explains the game, so that Google can show the name of the app at sign-in.
 - Admin can remove a player. Past seasons keep the name, everything personal is deleted.
 
+### Fixed
+- The message after submitting no longer covers the Submit button on a phone.
+- A submission that a newer one overtook is refused, and the app says so. Setting the phone's clock back while the app is open no longer costs a pick.
+- Merging two late joiners who both missed the same race keeps one missed-race penalty. Before, both were deleted and the player stood too high.
+- With two devices the last choice of every pick counts, also on a bad line. Before, an old copy on one device could replace newer picks from another. Two open devices now also learn from each other.
+- A pick changed while a submission is on its way is kept as a draft, and a slow connection for drafts never delays a submission.
+- Champion picks made on a slow line are saved, also when the screen is left at once.
+- Picks can be made with full storage, and the app opens when a browser forbids storage.
+- A damaged link opens a normal screen instead of an empty one.
+- Nothing sticks out on very small phones, with long names or with very large text.
+- Somebody who only watches cannot find out names of the league by asking for numbers.
+- Merging two records of a person keeps the name, colour and number they chose.
+- A corrected score counts from the race it was made after and does not change the places of earlier races.
+- Wrong ids in a request get a clear answer.
+
 ### Changed
 - Faster: the app and its screens show what the device has at once and refresh in the background. Predict does too, and saves or submits only after the server has answered.
 - Predict no longer moves while it opens, or after a choice.

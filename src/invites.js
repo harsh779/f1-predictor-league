@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { idOf } = require('./ids');
 const { AppError } = require('./errors');
 
 const MOST_PLACES = 200;
@@ -66,9 +67,9 @@ function createInvites({ db, config, push, now = Date.now, log = console }) {
         },
         /** Nobody new comes in with it. Everybody who joined stays. */
         async remove(id) {
-            const { rowsAffected } = await db.run('DELETE FROM invitations WHERE id = ?', [Number(id) || 0]);
+            const { rowsAffected } = await db.run('DELETE FROM invitations WHERE id = ?', [idOf(id)]);
             if (!rowsAffected) throw new AppError(404, 'NOT_FOUND', 'That code does not exist any more.');
-            await db.run("DELETE FROM f1_meta WHERE key LIKE ? ESCAPE '\\'", [`invite\\_removed\\_${Number(id)}\\_%`]);
+            await db.run("DELETE FROM f1_meta WHERE key LIKE ? ESCAPE '\\'", [`invite\\_removed\\_${idOf(id)}\\_%`]);
         },
         async keepOut({ authId, invitationId }) {
             if (authId && invitationId) await db.run('INSERT INTO f1_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [fingerprint(invitationId, authId), '1']);

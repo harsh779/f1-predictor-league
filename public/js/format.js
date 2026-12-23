@@ -3,9 +3,31 @@ const valid = value => {
   return date && !Number.isNaN(date.getTime()) ? date : null;
 };
 // The countdown follows the server's clock, because the server decides the lock.
-let offset = 0;
-export function setServerTime(value) { const d = valid(value); if (d) offset = d.getTime() - Date.now(); }
-export const now = () => Date.now() + offset;
+let offset = 0; let known = false; let last = 0; let guessed = false;
+/** The phone's clock. When somebody sets it back while the app is open, the offset takes up the difference: time never runs backwards. */
+export function wall() {
+  const at = Date.now();
+  if (at < last - 1000) { offset += last - at; guessed = true; } // until the server's next answer
+  last = at;
+  return at;
+}
+export function setServerTime(value) { const d = valid(value); if (!d) return;
+  // Every answer is late by its journey, so the largest offset is the best one. Were it to shrink on a slow line, a
+  // choice made after pressing Submit could look older than the submission. A big drop means the phone's clock was changed.
+  const next = d.getTime() - wall();
+  offset = known && !guessed && next > offset - 30_000 ? Math.max(offset, next) : next;
+  known = true; guessed = false;
+}
+/**
+ * An answer was written at `value`, so it is at least that late now. The first estimate is late by the time its answer
+ * travelled, and a choice made right after a submission must not look older than it.
+ */
+export function notBefore(value) { const d = valid(value); if (d) { const next = d.getTime() - wall(); offset = Math.max(offset, next); } }
+/** Without the server's clock the moment of a choice means nothing to the server. */
+export const clockKnown = () => known;
+export const now = () => { const at = wall(); return at + offset; };
+/** A moment of this device's clock on the server's clock. */
+export const serverTime = at => { wall(); return at + offset; };
 
 const make = options => new Intl.DateTimeFormat(undefined, options);
 const dayTime = make({ weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });

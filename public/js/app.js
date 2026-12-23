@@ -60,6 +60,9 @@ function show(signedIn) {
   document.getElementById('tabbar').hidden = !signedIn;
 }
 
+/** A part of the address. A link can arrive damaged, for example cut off by another app. */
+const readable = part => { try { return decodeURIComponent(part); } catch { return ''; } };
+
 let settling;
 function route({ keepPosition = false } = {}) {
   if (!state.me) return;
@@ -79,7 +82,7 @@ function route({ keepPosition = false } = {}) {
   markNav(name);
   document.title = `${screen.title} | F1 ${state.config.season} Strategy League`;
   if (!keepPosition) window.scrollTo(0, 0);
-  screen.render(root, { signal: leave.signal, params: params.map(decodeURIComponent) });
+  screen.render(root, { signal: leave.signal, params: params.map(readable) });
 }
 
 function signedOut() {

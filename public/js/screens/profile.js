@@ -19,7 +19,7 @@ export default {
   render(root, { signal, params: [which] }) {
     const id = Number(which) || state.me.id;
     const mine = id === state.me.id;
-    const again = () => { root.replaceChildren(); this.render(root, { signal, params: [which] }); };
+    const again = () => { root.replaceChildren(); window.scrollTo(0, 0); this.render(root, { signal, params: [which] }); };
     const ask = player => getSaved(profilePath(player), { signal });
     if (!mine) {
       if (!state.me.member) { root.append(h('h1', { class: 'sr-only' }, 'Profile'), emptyState('Profiles are for the league', 'With an invitation you can see them.', linkButton('#/join', 'I have an invitation'))); return; }
@@ -27,7 +27,7 @@ export default {
       load(body, signal, async how => {
         const [them, me] = await Promise.all([getSaved(profilePath(id), how), state.me.playing ? getSaved(profilePath(state.me.id), how) : null]);
         return { them, me };
-      }, ({ them, me }) => h('div', { class: 'profile' }, head(them), me?.rounds.length && them.rounds.length ? duel(me, them) : null, season(them, signal), badges(them)), { rows: 10, instant: true });
+      }, ({ them, me }) => h('div', { class: 'profile' }, head(them), me?.races && them.races ? duel(me, them) : null, season(them, signal), badges(them)), { rows: 10, instant: true });
       return;
     }
     const tab = ['badges', 'settings'].includes(which) ? which : 'season';
@@ -46,16 +46,17 @@ export default {
 function head(player, again) {
   const line = player.own ? null : player.place ? `${ordinal(player.place)} of ${player.of} with ${signed(player.total)} points` : player.playing ? 'No scored race yet' : 'Not playing this season';
   return h('header', { class: 'profile-head' }, playerBadge(player, 'is-large'), h('div', { class: 'grow' }, h('h1', {}, player.name), line && h('p', { class: 'muted' }, line)),
-    player.own && h('button', { class: 'btn btn-secondary btn-small', type: 'button', on: { click: () => edit(again) } }, 'Edit'));
+    player.own && state.me.member && h('button', { class: 'btn btn-secondary btn-small', type: 'button', on: { click: () => edit(again) } }, 'Edit'));
 }
 
 const fact = (label, value, note) => value !== null && value !== undefined && h('div', {}, h('dt', {}, label), h('dd', {}, value, note && h('small', {}, note)));
 
 function season(p, signal) {
   const own = p.id === state.me.id;
-  if (!p.rounds.length) {
-    return p.playing ? emptyState(own ? 'The season has not started for you yet' : 'No results yet', own ? 'Your results, strengths and places appear here after your first scored race.' : 'Results appear here after the first scored race.', own && linkButton('#/predict', 'Your picks'))
-      : emptyState(own ? 'You are not playing this season' : 'Not playing this season', own ? 'Confirm on the Predict screen that you want to play.' : null, own && linkButton('#/predict', 'Predict'));
+  const byRace = p.rounds.length > 0 && h('section', { class: 'card is-wide' }, h('h2', { class: 'card-title' }, 'Race by race'), roundList(p.rounds.map(r => ({ ...r, race_slug: r.slug, race_name: r.name })), slug => openScore({ playerId: p.id, season: p.season, slug }, signal)));
+  if (!p.races) {
+    return [p.playing ? emptyState(own ? 'The season has not started for you yet' : 'No results yet', own ? 'Your results, strengths and places appear here after your first scored race.' : 'Results appear here after the first scored race.', own && linkButton('#/predict', 'Your picks'))
+      : emptyState(own ? 'You are not playing this season' : 'Not playing this season', own ? 'Confirm on the Predict screen that you want to play.' : null, own && linkButton('#/predict', 'Predict')), byRace];
   }
   const race = item => item && [signed(item.score), shortRace(item.name)];
   const [best, worst] = [race(p.best), race(p.worst)];
@@ -64,16 +65,16 @@ function season(p, signal) {
       fact('Average per race', p.average === null ? null : signed(p.average)), best && fact('Best race', ...best), p.submitted > 1 && worst && fact('Worst race', ...worst),
       fact('Exact calls', p.exact, p.calls ? `${percent({ hits: p.exact, calls: p.calls })}% of ${p.calls}` : null),
       fact('Races won', p.roundsWon), fact('Races in the lead', p.roundsLed), fact('Best place', p.bestPlace && ordinal(p.bestPlace)), p.missed > 0 && fact('Races missed', p.missed))),
-    own && p.rounds.length > 1 && card('Place after each race', placesChart([{ places: p.places, kind: 'is-me' }], p.of)),
+    own && p.rounds.length > 1 && card('Place after each race', placesChart([{ places: p.places, kind: 'is-me' }], p.of, p.chartRounds)),
     p.groups.length > 0 && card(own ? 'What you call best' : 'Strengths', h('ul', { class: 'strengths' }, [...p.groups].sort((a, b) => percent(b) - percent(a)).map(group => h('li', {},
       h('div', {}, h('strong', {}, group.title), h('span', { class: 'muted' }, `${group.hits} of ${group.calls} exact`)), h('span', { class: 'share', vars: { '--share': `${percent(group)}%` }, 'aria-hidden': 'true' }), h('b', {}, `${percent(group)}%`)))),
       p.favourite && h('p', { class: 'fine' }, `Picked to win most often: ${p.favourite.name}, ${times(p.favourite.times)}, ${p.favourite.right === 0 ? 'never right so far' : `right ${times(p.favourite.right)}`}.`)),
-    h('section', { class: 'card is-wide' }, h('h2', { class: 'card-title' }, 'Race by race'), roundList(p.rounds.map(r => ({ ...r, race_slug: r.slug, race_name: r.name })), slug => openScore({ playerId: p.id, season: p.season, slug }, signal)))
+    byRace
   ];
 }
 
 /** Places over the season, first place on top. */
-function placesChart(lines, of) {
+function placesChart(lines, of, rounds = []) {
   const count = Math.max(...lines.map(line => line.places.length));
   const [width, left, right, top, height] = [350, 30, 10, 12, 130];
   const x = i => left + (count < 2 ? 0 : (i * (width - left - right)) / (count - 1));
@@ -82,7 +83,7 @@ function placesChart(lines, of) {
   const every = Math.ceil(count / 8);
   return svg('svg', { viewBox: `0 0 ${width} ${top + height + 30}`, class: 'places-chart', role: 'img', 'aria-label': lines.map(line => `${line.name ? `${line.name}: ` : ''}places ${line.places.map(place => place ?? 'none').join(', ')}`).join('. ') },
     [...new Set([1, Math.ceil(last / 2), last])].map(place => [svg('line', { x1: left, x2: width - right, y1: y(place), y2: y(place), class: 'grid' }), svg('text', { x: left - 8, y: y(place) + 4, class: 'axis end' }, place)]),
-    Array.from({ length: count }, (_, i) => (i === count - 1 || (i % every === 0 && count - 1 - i >= every)) && svg('text', { x: x(i), y: top + height + 24, class: 'axis' }, `R${i + 1}`)),
+    Array.from({ length: count }, (_, i) => (i === count - 1 || (i % every === 0 && count - 1 - i >= every)) && svg('text', { x: x(i), y: top + height + 24, class: 'axis' }, `R${rounds[i] ?? i + 1}`)),
     lines.map(({ places, kind }) => {
       const points = places.map((place, i) => place && [x(i), y(place)]).filter(Boolean);
       return points.length > 0 && svg('g', { class: kind }, svg('path', { d: points.map(([px, py], i) => `${i ? 'L' : 'M'}${px.toFixed(1)} ${py.toFixed(1)}`).join('') }), svg('circle', { cx: points.at(-1)[0], cy: points.at(-1)[1], r: 6 }));
@@ -104,8 +105,9 @@ function badges(p) {
 
 /** You against one other player, over the races both have a score for. */
 function duel(me, them) {
-  const theirs = new Map(them.rounds.filter(r => r.kind !== 'new_joiner').map(r => [r.slug, r.score]));
-  const both = me.rounds.filter(r => r.kind !== 'new_joiner' && theirs.has(r.slug)).map(r => [r.score, theirs.get(r.slug)]);
+  const races = p => p.rounds.filter(r => ['prediction', 'imported', 'no_submission'].includes(r.kind));
+  const theirs = new Map(races(them).map(r => [r.slug, r.score]));
+  const both = races(me).filter(r => theirs.has(r.slug)).map(r => [r.score, theirs.get(r.slug)]);
   if (!both.length) return null;
   const won = both.filter(([a, b]) => a > b).length; const lost = both.filter(([a, b]) => a < b).length; const even = both.length - won - lost;
   const title = both.length === 1 ? (won ? `You beat ${them.name} in your first race together` : lost ? `${them.name} beat you in your first race together` : `Level with ${them.name} after one race`)
@@ -116,7 +118,7 @@ function duel(me, them) {
     h('div', { class: 'duel-bar', role: 'img', 'aria-label': `You ${won}, ${them.name} ${lost}${even ? `, level ${even}` : ''}` }, [[won, 'mine'], [even, 'even'], [lost, 'theirs']].filter(([n]) => n).map(([n, kind]) => h('span', { class: kind, vars: { '--share': n } }, n))),
     h('div', { class: 'duel-body' }, h('div', { class: 'table-wrap' }, h('table', { class: 'table table-duel' }, h('thead', {}, h('tr', {}, h('th', {}, h('span', { class: 'sr-only' }, 'What')), h('th', { class: 'num' }, 'You'), h('th', { class: 'num' }, them.name))),
       h('tbody', {}, rows.map(([label, a, b, show]) => h('tr', {}, h('th', { scope: 'row' }, label), h('td', { class: ['num', a > b && 'is-better'] }, show(a)), h('td', { class: ['num', b > a && 'is-better'] }, show(b))))))),
-    me.rounds.length > 1 && h('div', {}, h('h3', {}, 'Place after each race'), placesChart([{ name: them.name, places: them.places, kind: 'other' }, { name: 'You', places: me.places, kind: 'is-me' }], Math.max(me.of, them.of)),
+    me.rounds.length > 1 && h('div', {}, h('h3', {}, 'Place after each race'), placesChart([{ name: them.name, places: them.places, kind: 'other' }, { name: 'You', places: me.places, kind: 'is-me' }], Math.max(me.of, them.of), me.chartRounds),
       h('p', { class: 'fine duel-key' }, h('span', { class: 'mine' }, 'You'), h('span', { class: 'theirs' }, them.name)))));
 }
 
@@ -148,10 +150,10 @@ function edit(again) {
       } catch (error) { problem.textContent = error.message; problem.hidden = false; }
     });
   } } }, preview,
-  h('label', { class: 'form-field' }, h('span', {}, 'Name'), name), h('p', { class: 'fine', id: 'name-hint' }, me.member ? 'The league sees this name in the table, with your picks and in Discord.' : 'Only the administrators see it while you just watch.'),
+  h('label', { class: 'form-field' }, h('span', {}, 'Name'), name), h('p', { class: 'fine', id: 'name-hint' }, 'The league sees this name in the table, with your picks and in Discord.'),
   h('label', { class: 'form-field' }, h('span', {}, 'Number, 1 to 99'), number),
   h('fieldset', { class: 'swatches' }, h('legend', {}, 'Colour'), colours.map((color, i) => h('label', { class: 'swatch', vars: color ? { '--badge': color } : {} }, h('input', { type: 'radio', name: 'color', value: color || '', checked: (me.color || null) === color, 'aria-label': color ? `Colour ${i}` : 'No colour', on: { change: () => { chosen.color = color; show(); } } })))),
-  problem, h('div', { class: 'button-row' }, h('button', { class: 'btn btn-primary', type: 'submit' }, 'Save')));
+  h('div', { class: 'dialog-actions' }, problem, h('button', { class: 'btn btn-primary', type: 'submit' }, 'Save')));
   show();
   const dialog = openDialog({ title: 'Your profile', size: 'small', content: form });
 }

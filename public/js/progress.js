@@ -3,7 +3,7 @@ const sum = (values, end) => values.slice(0, end).reduce((total, value) => total
 
 /** Same order as the table: who raced first, then points, exact calls and name. Equal points and exact calls share a place. */
 function tableAfter(progress, names, end) {
-  const rows = Object.entries(progress.players).map(([id, p]) => ({ id: Number(id), raced: p.scores.slice(0, end).some(v => v !== null), total: sum(p.scores, end) + (end === progress.rounds.length ? p.extra : 0), exact: sum(p.exact, end) }))
+  const rows = Object.entries(progress.players).map(([id, p]) => ({ id: Number(id), raced: p.scores.slice(0, end).some(v => v !== null), total: sum(p.scores, end) + sum(p.adjusted || [], end) + (end === progress.rounds.length ? p.extra : 0), exact: sum(p.exact, end) }))
     .filter(row => row.raced && names.has(row.id))
     .sort((a, b) => b.total - a.total || b.exact - a.exact || names.get(a.id).localeCompare(names.get(b.id)));
   let place = 0;

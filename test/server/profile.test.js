@@ -70,11 +70,15 @@ test('a whole season: every profile is right after every race, and nobody\u2019s
     assert.deepEqual([empty.playing, empty.place, empty.average, empty.best, empty.exact, empty.rounds.length, empty.badges.filter(badge => badge.count).length], [false, null, null, null, 0, 0, 0]);
     // After the season: champion points count, the chart keeps its races.
     app.world.now = Date.parse(calendar.at(-1).sessions.race) + 30 * 3600e3;
-    await app.post('/api/admin/close-season', { season: 2027, driverChampion: 'George Russell', constructorChampion: 'Mercedes' }, { as: admin });
+    const before = (await app.get(`/api/players/${harsh.id}/profile`, { as: meera })).json;
+    await app.db.run("INSERT INTO season_picks (season, player_id, driver, constructor, saved_at) VALUES (2027, ?, 'George Russell', 'Ferrari', 'x')", [harsh.id]);
+    const answer = await app.post('/api/admin/season-close', { season: 2027, driverChampion: 'George Russell', constructorChampion: 'Mercedes' }, { as: admin });
+    assert.equal(answer.status, 200, answer.text);
     const closed = (await app.get(`/api/players/${harsh.id}/profile`, { as: meera })).json;
     const row = (await app.get('/api/season-leaderboard', { as: meera })).json.find(item => item.player_id === harsh.id);
-    assert.equal(closed.total, row.total_score);
-    assert.ok(picksFor);
+    assert.equal(closed.total, row.total_score); assert.equal(closed.total, before.total + 50, 'the champion bonus counts');
+    assert.equal(closed.place, closed.places.at(-1)); assert.deepEqual(closed.places.slice(0, -1), before.places.slice(0, -1));
+    assert.deepEqual(closed.champions, { driver: 'George Russell', constructor: 'Ferrari' }); assert.ok(picksFor);
 });
 
 test('open picks and champion picks stay out of a profile until they lock', async t => {
@@ -122,4 +126,41 @@ test('a name, colour and number of one\u2019s own: checked, unique, and not repl
     // Whoever is removed gives the number back.
     await save({ name: 'Robert', number: 33 }, bob); await players.remove(bob.id);
     assert.equal((await save({ name: 'Annie the Fast', number: 33 })).status, 200);
+});
+
+test('a correction counts from the race it was made after, and never changes earlier places', async t => {
+    const { app, players, admin } = await playSeason({ rounds: 3, t });
+    const [meera] = players; const profile = async () => (await app.get(`/api/players/${meera.id}/profile`, { as: meera })).json;
+    const before = await profile();
+    assert.equal((await app.post('/api/admin/adjust-score', { playerId: meera.id, points: -900, reason: 'Test' }, { as: admin })).status, 200);
+    const after = await profile();
+    assert.deepEqual(after.places, [...before.places.slice(0, 2), 7]); assert.equal(after.place, 7);
+    assert.equal(after.roundsLed, before.places.slice(0, 2).filter(place => place === 1).length);
+    assert.deepEqual(after.rounds.filter(entry => entry.kind === 'adjustment').map(entry => [entry.round, entry.score]), [[3, -900]]);
+    assert.equal(after.average, before.average, 'a correction is not a race');
+});
+
+test('merging keeps what the person chose, and people who only watch choose nothing', async t => {
+    const app = await startApp(); t.after(app.stop);
+    const admin = await app.addPlayer('Admin', { admin: true });
+    const [alice, old] = [await app.addPlayer('Alice'), await app.addPlayer('Alice Old', { linked: false })];
+    await app.post('/api/profile', { name: 'Speedy', color: '#c8102e', number: 44 }, { as: alice });
+    assert.equal((await app.post('/api/admin/merge-driver', { sourceId: alice.id, targetId: old.id }, { as: admin })).status, 200);
+    const { id, name, own_name: own, color, number, auth_id: auth } = await app.services.players.byId(old.id);
+    assert.deepEqual([id, name, own, color, number, auth], [old.id, 'Speedy', 1, '#c8102e', 44, alice.auth_id]);
+    const watcher = await app.addPlayer('Watcher', { member: false });
+    const asked = await app.post('/api/profile', { name: 'Watcher', number: 44 }, { as: watcher });
+    assert.equal(asked.status, 403); assert.doesNotMatch(asked.text, /Speedy/);
+    // An emoji made of several signs stays whole while only the colour changes.
+    const family = await app.addPlayer('Mia \u{1F469}\u200d\u{1F467}');
+    assert.equal((await app.post('/api/profile', { name: family.name, color: '#1864ab', number: null }, { as: family })).json.name, family.name);
+    assert.equal((await app.services.players.byId(family.id)).own_name, 0);
+});
+
+test('a correction without a race is shown, and the page does not invent a place', async t => {
+    const app = await startApp(); t.after(app.stop);
+    const admin = await app.addPlayer('Admin', { admin: true }); const ann = await app.addPlayer('Ann');
+    await app.post('/api/admin/adjust-score', { playerId: ann.id, points: 5, reason: 'Late email' }, { as: admin });
+    const profile = (await app.get(`/api/players/${ann.id}/profile`, { as: ann })).json;
+    assert.deepEqual([profile.races, profile.place, profile.total, profile.rounds.length], [0, null, null, 1]);
 });

@@ -26,10 +26,12 @@ function tablesOf({ rounds, players }) {
     return rounds.map((_, i) => {
         for (const [id, player] of Object.entries(players)) {
             if (player.scores[i] === null) continue;
-            const row = totals.get(id) || { id: Number(id), total: 0, exact: 0 };
+            // Corrections from before the first race of this player count from that race on.
+            const row = totals.get(id) || { id: Number(id), total: player.adjusted.slice(0, i).reduce((sum, value) => sum + value, 0), exact: 0 };
             row.total += player.scores[i]; row.exact += player.exact[i];
             totals.set(id, row);
         }
+        for (const row of totals.values()) row.total += players[row.id].adjusted[i] + (i === rounds.length - 1 ? players[row.id].extra : 0);
         const rows = [...totals.values()];
         return new Map(rows.map(row => [row.id, 1 + rows.filter(other => other.total > row.total || (other.total === row.total && other.exact > row.exact)).length]));
     });

@@ -1,10 +1,12 @@
 'use strict';
 
+const { idOf } = require('./ids');
 const { AppError } = require('./errors');
 const { withPlaces, cleanPicks, validatePicks, normalizeName, normalizeTeam, RULES } = require('./rules');
 const { raceStart } = require('./calendar');
 const { withDistinctName } = require('./players');
 const { summarise } = require('./profile');
+const { applyChanges, inOrder } = require('./changes');
 
 /** Picks, drafts, champion picks and standings for one season. What is only shown comes from `db.cached` (src/db.js), what decides something from `db`. */
 function createLeague({ db, calendar, players, season, seasonData, now = Date.now, onChange = () => {} }) {
@@ -19,18 +21,19 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
     }
 
     /** The statements that store one submission. Sent as one batch, so nobody waits for anybody's round trips. */
-    function pickStatements(race, playerId, picks, source) {
-        const at = timestamp();
+    function pickStatements(race, playerId, picks, source, { at = timestamp(), chosenAt = null } = {}) {
         const text = JSON.stringify(picks);
         return [
             {
-                sql: `INSERT INTO predictions (season, race_slug, player_id, round, picks, submitted_at) VALUES (?, ?, ?, ?, ?, ?)
-                      ON CONFLICT (season, race_slug, player_id) DO UPDATE SET round = excluded.round, picks = excluded.picks, submitted_at = excluded.submitted_at`,
-                args: [season, race.slug, playerId, race.round, text, at]
+                sql: `INSERT INTO predictions (season, race_slug, player_id, round, picks, submitted_at, chosen_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+                      ON CONFLICT (season, race_slug, player_id) DO UPDATE SET round = excluded.round, picks = excluded.picks, submitted_at = excluded.submitted_at, chosen_at = excluded.chosen_at
+                      WHERE excluded.chosen_at IS NULL OR predictions.chosen_at IS NULL OR predictions.chosen_at <= excluded.chosen_at`,
+                args: [season, race.slug, playerId, race.round, text, at, chosenAt]
             },
             {
-                sql: 'INSERT INTO prediction_log (season, race_slug, player_id, round, picks, source, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-                args: [season, race.slug, playerId, race.round, text, source, at]
+                sql: `INSERT INTO prediction_log (season, race_slug, player_id, round, picks, source, saved_at) SELECT ?, ?, ?, ?, ?, ?, ?
+                      WHERE NOT EXISTS (SELECT 1 FROM predictions WHERE season = ? AND race_slug = ? AND player_id = ? AND chosen_at > ?)`,
+                args: [season, race.slug, playerId, race.round, text, source, at, season, race.slug, playerId, chosenAt]
             }
         ];
     }
@@ -73,6 +76,57 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
         if (!await isPlaying(playerId, db.cached) && !await isPlaying(playerId)) throw new AppError(409, 'NOT_PLAYING', 'Confirm first that you want to play this season.');
     }
 
+    const playerTurn = inOrder();
+    /**
+     * A submission always counts as a whole. Picks chosen after the button was pressed stay as a draft over it,
+     * whether they arrived before the submission or arrive later. A submission that was pressed before the stored one but
+     * arrives after it, because its request hung, changes nothing and is told so.
+     */
+    async function storeSubmission(playerId, race, picks, tappedAt) {
+        const key = [season, race.slug, playerId];
+        const at = timestamp();
+        const chosen = Math.max(0, Math.min(Number.isFinite(tappedAt) ? tappedAt : now(), now()));
+        const text = JSON.stringify(picks);
+        const newer = "FROM json_each(drafts.changed) t WHERE t.value > ? AND json_extract(drafts.picks, '$.' || t.key) IS NOT json_extract(?, '$.' || t.key)";
+        const latest = 'NOT EXISTS (SELECT 1 FROM predictions WHERE season = ? AND race_slug = ? AND player_id = ? AND chosen_at > ?)';
+        const results = await db.batch([...pickStatements(race, playerId, picks, 'player-submit', { at, chosenAt: chosen }),
+            { sql: `DELETE FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ? AND (changed IS NULL OR NOT EXISTS (SELECT 1 ${newer})) AND ${latest}`, args: [...key, chosen, text, ...key, chosen] },
+            {
+                sql: `UPDATE drafts SET saved_at = ?, changed = (SELECT json_group_object(t.key, t.value) ${newer}),
+                             picks = json_patch(?, (SELECT json_group_object(t.key, json_extract(drafts.picks, '$.' || t.key)) ${newer}))
+                      WHERE season = ? AND race_slug = ? AND player_id = ? AND ${latest} RETURNING picks`,
+                args: [at, chosen, text, text, chosen, text, ...key, ...key, chosen]
+            }]);
+        if (!results[1].rowsAffected) {
+            throw new AppError(409, 'OVERTAKEN', 'Newer picks were submitted already. Check your picks and submit again.');
+        }
+        return { submitted_at: at, picks: JSON.parse(results.at(-1).rows[0]?.picks || text) };
+    }
+
+    /** Single changes from one device, over the newest picks of all devices. */
+    async function changeDraft(playerId, race, changes) {
+        const key = [season, race.slug, playerId];
+        // Remembered rows are right here: every write goes through this process, and those of one player in order.
+        const [stored, sent] = await Promise.all([
+            db.cached.get('SELECT picks, saved_at, changed FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', key),
+            db.cached.get('SELECT picks, submitted_at, chosen_at FROM predictions WHERE season = ? AND race_slug = ? AND player_id = ?', key)]);
+        // Imported picks can be newer than a draft that was never sent.
+        const draft = stored && (!sent || Date.parse(stored.saved_at) >= Date.parse(sent.submitted_at)) ? stored : null;
+        const known = cleanPicks(Object.fromEntries(Object.entries(changes).map(([field, change]) => [field, change?.value])));
+        const next = applyChanges({
+            values: cleanPicks(JSON.parse((draft || sent)?.picks || '{}')), times: JSON.parse(draft?.changed || '{}'),
+            floor: draft && !draft.changed ? Date.parse(draft.saved_at) : sent?.chosen_at ?? (Date.parse(sent?.submitted_at || 0) || 0), now: now(),
+            changes: Object.fromEntries(Object.keys(known).filter(field => Object.hasOwn(changes, field)).map(field => [field, { value: known[field], at: changes[field]?.at }]))
+        });
+        const at = next.applied ? timestamp() : draft?.saved_at || sent?.submitted_at || timestamp();
+        if (next.applied) {
+            await db.run(`INSERT INTO drafts (season, race_slug, player_id, picks, saved_at, changed) VALUES (?, ?, ?, ?, ?, ?)
+                          ON CONFLICT (season, race_slug, player_id) DO UPDATE SET picks = excluded.picks, saved_at = excluded.saved_at, changed = excluded.changed`,
+            [...key, JSON.stringify(next.values), at, JSON.stringify(next.times)]);
+        }
+        return { saved_at: at, picks: next.values, draft: Boolean(next.applied || draft) };
+    }
+
     return {
         openRace, isPlaying,
         showsAsPlaying: playerId => isPlaying(playerId, db.cached),
@@ -89,9 +143,9 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             const race = await openRace(receivedAt, raw?.race_slug);
             const picks = checked(raw, race);
             await requirePlaying(playerId);
-            await db.batch([...pickStatements(race, playerId, picks, 'player-submit'),
-                { sql: 'DELETE FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', args: [season, race.slug, playerId] }]);
+            const stored = await playerTurn(playerId, () => storeSubmission(playerId, race, picks, raw.chosen_at));
             onChange('prediction-submit');
+            return stored;
         },
 
         async mine(playerId) {
@@ -103,10 +157,11 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
         async saveDraft(playerId, raw) {
             const race = await openRace(now(), raw?.race_slug);
             const at = timestamp();
+            if (raw?.changes && typeof raw.changes === 'object') return playerTurn(playerId, () => changeDraft(playerId, race, raw.changes));
             await db.run(`INSERT INTO drafts (season, race_slug, player_id, picks, saved_at) VALUES (?, ?, ?, ?, ?)
-                          ON CONFLICT (season, race_slug, player_id) DO UPDATE SET picks = excluded.picks, saved_at = excluded.saved_at`,
+                          ON CONFLICT (season, race_slug, player_id) DO UPDATE SET picks = excluded.picks, saved_at = excluded.saved_at, changed = NULL`,
             [season, race.slug, playerId, JSON.stringify(cleanPicks(raw)), at]);
-            return at;
+            return { saved_at: at };
         },
 
         async draft(playerId) {
@@ -141,17 +196,28 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             };
         },
 
-        async saveSeasonPicks(playerId, { season_driver: driver, season_constructor: constructor } = {}, receivedAt = now()) {
+        async saveSeasonPicks(playerId, raw, receivedAt = now()) {
             const lock = await calendar.seasonLock();
             if (!lock || receivedAt >= lock.lockTime.getTime()) throw new AppError(403, 'SEASON_PICKS_LOCKED', 'Champion picks are locked for this season.');
-            const team = seasonData.teams.find(item => normalizeTeam(item.name) === normalizeTeam(constructor));
-            const name = seasonData.teams.flatMap(item => item.drivers).find(item => normalizeName(item.name) === normalizeName(driver))?.name;
-            if (!team || !name) throw new AppError(400, 'INVALID_PICKS', 'Choose a driver and a constructor from this season\'s grid.');
             await requirePlaying(playerId);
-            await db.run(`INSERT INTO season_picks (season, player_id, driver, constructor, saved_at) VALUES (?, ?, ?, ?, ?)
-                          ON CONFLICT (season, player_id) DO UPDATE SET driver = excluded.driver, constructor = excluded.constructor, saved_at = excluded.saved_at`,
-            [season, playerId, name, team.name, timestamp()]);
-            onChange('season-picks');
+            return playerTurn(playerId, async () => {
+                const row = await db.cached.get('SELECT driver, constructor, saved_at, changed FROM season_picks WHERE season = ? AND player_id = ?', [season, playerId]);
+                const changes = raw?.changes && typeof raw.changes === 'object' ? raw.changes : { season_driver: { value: raw?.season_driver }, season_constructor: { value: raw?.season_constructor } };
+                const next = applyChanges({
+                    values: { season_driver: row?.driver, season_constructor: row?.constructor }, times: JSON.parse(row?.changed || '{}'), floor: row && !row.changed ? Date.parse(row.saved_at) || 0 : 0, now: now(),
+                    changes: Object.fromEntries(['season_driver', 'season_constructor'].filter(field => Object.hasOwn(changes, field)).map(field => [field, changes[field]]))
+                });
+                const team = seasonData.teams.find(item => normalizeTeam(item.name) === normalizeTeam(next.values.season_constructor));
+                const name = seasonData.teams.flatMap(item => item.drivers).find(item => normalizeName(item.name) === normalizeName(next.values.season_driver))?.name;
+                if (!team || !name) throw new AppError(400, 'INVALID_PICKS', 'Choose a driver and a constructor from this season\'s grid.');
+                if (next.applied) {
+                    await db.run(`INSERT INTO season_picks (season, player_id, driver, constructor, saved_at, changed) VALUES (?, ?, ?, ?, ?, ?)
+                                  ON CONFLICT (season, player_id) DO UPDATE SET driver = excluded.driver, constructor = excluded.constructor, saved_at = excluded.saved_at, changed = excluded.changed`,
+                    [season, playerId, name, team.name, timestamp(), JSON.stringify(next.times)]);
+                    onChange('season-picks');
+                }
+                return { season_driver: name, season_constructor: team.name };
+            });
         },
 
         /**
@@ -174,27 +240,29 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             return open ? rows.map(row => ({ ...row, season_driver: null, season_constructor: null })) : rows;
         },
 
-        /** Everybody's score in every round, for the chart and the profiles. `races` is without the penalty for joining late, `extra` is what belongs to no race, such as champion points. */
+        /** Everybody's score in every round, for the chart and the profiles. `races` is without the penalty for joining late, `adjusted` what an administrator corrected, `extra` what belongs to no race, such as champion points. */
         async progress(forSeason = season) {
-            const rows = await db.cached.all(`SELECT player_id, race_slug AS slug, MAX(round) AS round, MAX(race_name) AS name, SUM(score) AS score, SUM(exact) AS exact,
+            const rows = await db.cached.all(`SELECT player_id, race_slug AS slug, CASE WHEN race_slug IS NULL THEN kind END AS other, MAX(round) AS round, MAX(race_name) AS name, SUM(score) AS score, SUM(exact) AS exact,
                                               SUM(CASE WHEN kind IN ('prediction', 'imported', 'no_submission') THEN score END) AS race
-                                       FROM score_entries WHERE season = ? GROUP BY player_id, race_slug ORDER BY round, race_slug`, [forSeason]);
+                                       FROM score_entries WHERE season = ? GROUP BY player_id, race_slug, other, CASE WHEN race_slug IS NULL THEN round END ORDER BY round, race_slug`, [forSeason]);
             const rounds = [...new Map(rows.filter(row => row.slug).map(row => [row.slug, { round: row.round, slug: row.slug, name: row.name }])).values()];
             const players = {};
             for (const row of rows) {
-                const player = players[row.player_id] ||= { scores: rounds.map(() => null), exact: rounds.map(() => 0), races: rounds.map(() => null), extra: 0 };
+                const player = players[row.player_id] ||= { scores: rounds.map(() => null), exact: rounds.map(() => 0), races: rounds.map(() => null), adjusted: rounds.map(() => 0), extra: 0 };
                 const i = rounds.findIndex(round => round.slug === row.slug);
-                if (i < 0) player.extra += row.score;
+                // An adjustment counts from its round on, champion points at the end.
+                if (i < 0 && row.other === 'adjustment' && rounds.length) player.adjusted[Math.max(0, rounds.findLastIndex(round => round.round <= row.round))] += row.score;
+                else if (i < 0) player.extra += row.score;
                 else { player.scores[i] = row.score; player.exact[i] = row.exact; player.races[i] = row.race; }
             }
             return { rounds, players };
         },
         scoresOf: (playerId, forSeason = season) => db.cached.all(`SELECT kind, round, race_slug, race_name, score, note, exact, detail IS NOT NULL AS explained FROM score_entries
-            WHERE season = ? AND player_id = ? ORDER BY COALESCE(round, 999), id`, [forSeason, Number(playerId) || 0]).then(rows => rows.map(row => ({ ...row, explained: Boolean(row.explained) }))),
+            WHERE season = ? AND player_id = ? ORDER BY COALESCE(round, 999), id`, [forSeason, idOf(playerId)]).then(rows => rows.map(row => ({ ...row, explained: Boolean(row.explained) }))),
 
         /** One player's season for the profile page. Only what was scored counts, so it never tells open picks. */
         async profile(playerId, forSeason = season) {
-            const id = Number(playerId) || 0;
+            const id = idOf(playerId);
             const [player, table, progress, entries, seasons] = await Promise.all([
                 db.cached.get('SELECT id, name, color, number, member, is_admin, auth_id FROM players WHERE id = ?', [id]),
                 this.publicStandings(forSeason), this.progress(forSeason),
@@ -214,7 +282,8 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
                 id, name: row?.name || player.name, color: player.color, number: player.number, season: forSeason, playing: Boolean(row),
                 place: row?.races ? row.place : null, of: raced, total: row?.races ? row.total_score : null,
                 champions: row ? { driver: row.season_driver, constructor: row.season_constructor } : null,
-                rounds: entries.filter(entry => entry.round !== null || entry.race_slug).map(({ kind, round, race_slug: slug, race_name: name, score, exact, detail }) => ({ kind, round, slug, name, score, exact, explained: Boolean(detail) })),
+                chartRounds: progress.rounds.map(item => item.round),
+                rounds: entries.map(({ kind, round, race_slug: slug, race_name: name, score, exact, detail }) => ({ kind, round, slug, name, score, exact, explained: Boolean(detail) })),
                 ...stats, seasons: past.filter(Boolean)
             };
         },
@@ -222,7 +291,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
         /** One scored race of one player, pick by pick. */
         async explain(playerId, slug, forSeason = season) {
             const row = await db.cached.get(`SELECT s.kind, s.round, s.race_name, s.score, s.exact, s.detail, p.name FROM score_entries s JOIN players p ON p.id = s.player_id
-                WHERE s.season = ? AND s.player_id = ? AND s.race_slug = ? AND s.kind IN ('prediction', 'imported', 'no_submission')`, [forSeason, Number(playerId) || 0, String(slug)]);
+                WHERE s.season = ? AND s.player_id = ? AND s.race_slug = ? AND s.kind IN ('prediction', 'imported', 'no_submission')`, [forSeason, idOf(playerId), String(slug)]);
             if (!row) throw new AppError(404, 'NOT_FOUND', 'That race has no score for this player.');
             return { ...row, detail: row.detail ? JSON.parse(row.detail) : null };
         },

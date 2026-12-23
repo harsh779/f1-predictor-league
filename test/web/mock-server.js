@@ -34,7 +34,7 @@ const totals = [-12, -18, -18, -31, -40, -44, -52, -61, -70, -95];
 const board = names.map((name, i) => ({ player_id: i + 1, name, total_score: totals[i], races: 3, is_vip: i === 0 ? 1 : 0, season_driver: drivers[i].name, season_constructor: teams[i % 11].name }));
 const seasonRounds = ['australian', 'chinese', 'japanese'].map((slug, i) => ({ round: i + 1, slug, name: `${races[i][0]} Grand Prix` }));
 const firstTwo = [[-9, -2], [-4, -6], [-7, -5], [-3, -8], [-14, -10], [-20, -11], [-16, -22], [-25, -19], [-30, -12], [-28, -33]];
-const progress = () => ({ rounds: seasonRounds, players: Object.fromEntries(totals.map((total, i) => [i + 1, { scores: [...firstTwo[i], total - firstTwo[i][0] - firstTwo[i][1]], exact: [2, 1, 3], extra: 0 }])) });
+const progress = () => ({ rounds: seasonRounds, players: Object.fromEntries(totals.map((total, i) => [i + 1, { scores: [...firstTwo[i], total - firstTwo[i][0] - firstTwo[i][1]], exact: [2, 1, 3], adjusted: [0, 0, 0], extra: 0 }])) });
 // Names as somebody could type them, and the real calculation, so that this page can never differ from the app's.
 const { summarise, COLORS } = require('../../src/profile');
 const own = new Map();
@@ -48,6 +48,9 @@ const profileOf = id => {
 };
 const result = () => ({ meta: { meeting: 'Japanese Grand Prix', session_name: 'Race', session_type: 'Race', archive_path: 'x/' }, drivers: Object.fromEntries(drivers.map(d => [d.num, { name: d.name.replace(/\S+$/, s => s.toUpperCase()), team: d.team, team_color: d.color }])),
   results: drivers.map((d, i) => ({ position: i + 1, driver_number: String(d.num), gap_to_leader: i ? `+${(i * 3.217).toFixed(3)}` : null, best_lap_time: `1:3${i % 10}.${100 + i}`, laps_completed: i > 19 ? 31 : 53, retired: i > 19, stints: [{ compound: 'MEDIUM' }, { compound: 'HARD' }] })) });
+
+// The same rule as the real server: the choice made last counts.
+const { applyChanges } = require('../../src/changes');
 
 function createMock() {
   own.clear();
@@ -100,8 +103,17 @@ function createMock() {
     '/api/admin/races': () => races.map((r, i) => ({ round: i + 1, slug: r[0].toLowerCase(), name: `${r[0]} Grand Prix`, status: adminStatus[i] || 'open', detail: i === 1 ? 'No picks were submitted.' : i === 2 ? 'The race classification is incomplete.' : null, picks: i === 1 ? 0 : i < 4 ? 9 : 0 }))
   };
   const post = {
-    '/predict': data => { s.predictions = { ...data, submitted_at: iso(0) }; s.draft = null; }, '/api/draft-picks': data => { s.draft = { ...data, saved_at: iso(0) }; return { success: true, saved_at: s.draft.saved_at }; },
-    '/api/season-picks': data => { s.seasonPicks = data; }, '/auth/logout': () => { s.signedIn = false; },
+    '/predict': ({ chosen_at: chosen = Date.now() + s.serverAhead * 3600e3, ...data }) => {
+      const newer = Object.fromEntries(Object.entries(s.draft?.times || {}).filter(([id, at]) => at > chosen && s.draft[id] !== data[id]));
+      s.predictions = { ...data, submitted_at: iso(s.serverAhead) }; s.chosen = chosen;
+      s.draft = Object.keys(newer).length ? { ...data, ...Object.fromEntries(Object.keys(newer).map(id => [id, s.draft[id]])), times: newer, saved_at: s.predictions.submitted_at } : null;
+      return { success: true, submitted_at: s.predictions.submitted_at, picks: s.draft || data };
+    }, '/api/draft-picks': data => {
+      const newer = s.draft && (!s.predictions?.submitted_at || !s.draft.saved_at || s.draft.saved_at >= s.predictions.submitted_at) ? s.draft : null;
+      const next = applyChanges({ values: { ...(newer || s.predictions), submitted_at: undefined }, times: newer?.times, floor: s.chosen || Date.parse(s.predictions?.submitted_at || 0), now: Date.now() + s.serverAhead * 3600e3, changes: data.changes });
+      s.draft = { ...next.values, times: next.times, saved_at: iso(0) }; return { success: true, saved_at: s.draft.saved_at, picks: s.draft, draft: true };
+    },
+    '/api/season-picks': data => { const next = applyChanges({ values: { season_driver: s.seasonPicks.season_driver, season_constructor: s.seasonPicks.season_constructor }, times: s.seasonPicks.times, now: Date.now() + s.serverAhead * 3600e3, changes: data.changes }); s.seasonPicks = { ...next.values, times: next.times }; return { success: true, ...s.seasonPicks }; }, '/auth/logout': () => { s.signedIn = false; },
     '/api/finalize': data => ({ success: true, message: 'Scored.', results: [{ round: data.round || 3, name: 'Japanese Grand Prix', status: 'completed', message: 'Scored.' }] }),
     '/api/push/test': () => ({ success: true, message: 'Sent. It should appear in a few seconds.' }),
     '/api/admin/invites': data => { s.invites = [{ id: 3, code: 'PITLANE3', places: data.places, used: 0, people: null, link: 'http://localhost/?invite=PITLANE3' }, ...s.invites]; return { success: true, message: `Code PITLANE3 is ready for ${data.places} people.` }; },

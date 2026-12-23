@@ -1,5 +1,5 @@
 import { events, getSaved, getWithAge } from './api.js';
-import { now, setServerTime } from './format.js';
+import { clockKnown, now, setServerTime } from './format.js';
 import { dressFor } from './theme.js';
 
 /** `me.member`: was invited and sees the league. `me.playing`: confirmed to play this season. Everybody else only watches. */
@@ -37,7 +37,8 @@ export async function myPicks(race, signal, asked = askForPicks(signal)) {
   const [submitted, draft] = await asked;
   const own = data => (data && data.season === race.season && data.race_slug === race.slug ? data : null);
   const read = ({ data, isStale, failed }) => ({ value: own(data), unknown: failed || (!own(data) && (isStale || data !== null)) });
-  return { submitted: read(submitted).value, draft: read(draft).value, unknown: read(submitted).unknown };
+  // `stale`: something is not the server's word, or its clock is not known, so nothing may be built or sent on it.
+  return { submitted: read(submitted).value, draft: read(draft).value, unknown: read(submitted).unknown, stale: !clockKnown() || [submitted, draft].some(answer => answer.failed || answer.isStale) };
 }
 
 /** Asked at the same time as the race, so that a screen waits once and not twice. */
