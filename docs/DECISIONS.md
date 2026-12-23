@@ -132,3 +132,15 @@ source would have discarded all of that for no benefit.
 **Every code is for the number of people the administrator enters.** One shared code could be passed on without limit. Rejected: only personal codes, because the owner would have to make one for every friend. A code for one person is still possible.
 
 **Keep a fingerprint of a removed account until the code is deleted.** Otherwise somebody who was removed could come straight back with the same link.
+
+## 2026-12-23: Race week look
+
+**The next race decides the colours.** The owner chose this from three drawn designs. One colour per country is written in `public/js/theme.js`, and every other colour is worked out from it and moved until text can be read. Tests check every country in light and dark, and that every circuit the data service knows has a country here. Rejected: a palette per race by hand, because 23 countries in two modes cannot be kept readable that way. A country without colours gets the plain red of the app.
+
+**Flags are shown by colour and shape only.** Coats of arms are left out, and Saudi Arabia is plain green because its flag carries a sacred text.
+
+**Live stays a table.** The gap on track is the height of a row, so screen readers, narrow phones and the wide view with sectors share one table. Rejected: a separate drawing of the road, which would show the same data twice.
+
+**The shared picture is made on the phone and shows only the sharer's own result.** Nothing is uploaded, and no friend's name leaves the league.
+
+**The season chart shows at most ten players and you**, so that a league of 100 stays readable.

@@ -9,6 +9,10 @@ session that introduced the practice and back-fills that day's commits.
 ## Unreleased
 
 ### Added
+- Race week look: the app wears the colours of the next race's flag, in light and in dark. It follows the setting of the phone.
+- Live, in a race: the space between two drivers is the gap on track, a thick line joins cars less than a second apart, a driver who wins or loses a place slides there, and a new fastest lap lights up.
+- Live, in a race: your own driver picks against the race as it stands.
+- Standings: a chart of the places after each round, arrows for places won or lost, and your last result to share as a picture.
 - Every score can be opened to see why: each pick, what happened, and the points. Scores before this release have no details.
 - Players with notifications get their own points and place after each race, and again if a result is corrected.
 - Equal points at the end of the season: the most exact calls win. If that is equal too, the season is shared.

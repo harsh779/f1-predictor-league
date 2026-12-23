@@ -172,6 +172,20 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             return open ? rows.map(row => ({ ...row, season_driver: null, season_constructor: null })) : rows;
         },
 
+        /** Everybody's score in every round, for the chart. `extra` is what belongs to no race, such as champion points. */
+        async progress(forSeason = season) {
+            const rows = await db.all(`SELECT player_id, race_slug AS slug, MAX(round) AS round, MAX(race_name) AS name, SUM(score) AS score, SUM(exact) AS exact
+                                       FROM score_entries WHERE season = ? GROUP BY player_id, race_slug ORDER BY round, race_slug`, [forSeason]);
+            const rounds = [...new Map(rows.filter(row => row.slug).map(row => [row.slug, { round: row.round, slug: row.slug, name: row.name }])).values()];
+            const players = {};
+            for (const row of rows) {
+                const player = players[row.player_id] ||= { scores: rounds.map(() => null), exact: rounds.map(() => 0), extra: 0 };
+                const i = rounds.findIndex(round => round.slug === row.slug);
+                if (i < 0) player.extra += row.score;
+                else { player.scores[i] = row.score; player.exact[i] = row.exact; }
+            }
+            return { rounds, players };
+        },
         scoresOf: (playerId, forSeason = season) => db.all(`SELECT kind, round, race_slug, race_name, score, note, exact, detail IS NOT NULL AS explained FROM score_entries
             WHERE season = ? AND player_id = ? ORDER BY COALESCE(round, 999), id`, [forSeason, Number(playerId) || 0]).then(rows => rows.map(row => ({ ...row, explained: Boolean(row.explained) }))),
 

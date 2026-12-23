@@ -2,7 +2,8 @@ import { h } from '../dom.js';
 import { get, getSaved } from '../api.js';
 import { myPicks, nextRace, state } from '../state.js';
 import { dateRange, dateTime, plural, properName, sessionList, shortDate, shortRace, signed, zone } from '../format.js';
-import { card, countdownView, emptyState, flag, linkButton, load, shared } from '../ui.js';
+import { band, card, countdownView, emptyState, linkButton, load, movement, shared } from '../ui.js';
+import { seasonStory } from '../progress.js';
 import { pushOffer } from '../push.js';
 import { filledCount, requiredFields } from './predict.js';
 
@@ -41,14 +42,17 @@ export default {
     }, trackCard);
     load(weekend, signal, race, schedule, { rows: 5 });
     load(news, signal, () => getSaved('/api/paddock-news', { signal }), newsList);
-    if (state.me.member) load(board, signal, leaders, rows => leaderList(rows), { rows: 5 });
+    if (state.me.member) load(board, signal, async () => {
+      const [rows, progress] = await Promise.all([leaders(), getSaved('/api/season-progress', { signal }).catch(() => null)]);
+      return { rows, story: seasonStory(progress, rows) };
+    }, leaderList, { rows: 5 });
   }
 };
 
-const raceTitle = r => h('div', { class: 'hero-main' },
-  h('p', { class: 'eyebrow' }, `Round ${r.round} of ${r.totalRounds}`, r.hasSprint && h('span', { class: 'tag tag-gold' }, 'Sprint weekend')),
-  h('h1', { class: 'hero-title' }, flag(r, 'flag-large'), shortRace(r.name)),
-  h('p', { class: 'muted' }, [r.circuit, dateRange(r.sessions)].filter(Boolean).join(' \u00b7 ')));
+const raceTitle = r => band(r.countryCode,
+  h('p', {}, `Round ${r.round} of ${r.totalRounds}`, r.hasSprint && ', Sprint weekend'),
+  h('h1', { class: 'hero-title' }, shortRace(r.name)),
+  h('p', {}, [dateRange(r.sessions), r.circuit].filter(Boolean).join(', ')));
 
 /** For people who only watch: the next session instead of picks. */
 const watcherHero = (r, signal, redraw) => [raceTitle(r), h('div', { class: 'hero-action' },
@@ -89,13 +93,12 @@ function seasonHero(r, rows = [], closed) {
   const title = !first ? 'That is the season done'
     : closed ? `${first} ${shared ? 'share the title' : 'wins the league'}` : `${first} ${shared ? 'lead' : 'leads'} after the final race`;
   return [
-    h('div', { class: 'hero-main' },
-      h('p', { class: 'eyebrow' }, closed ? `${r.season} season complete` : `${r.season} racing complete`),
-      h('h1', { class: 'hero-title' }, title),
-      first && h('p', { class: 'muted' }, `${signed(table[0].total_score)} points after ${plural(r.totalRounds, 'round')}.`,
-        names(2) && ` Second place: ${names(2)}.`),
-      !closed && h('p', { class: 'notice' }, 'Champion bonuses have not been added yet, so the final order can still change.')),
-    h('div', { class: 'hero-action' }, linkButton('#/standings', closed ? 'Final standings' : 'Standings'), state.me.member && linkButton('#/history', 'Past seasons', 'secondary'))
+    band(r.countryCode,
+      h('p', {}, closed ? `${r.season} season complete` : `${r.season} racing complete`),
+      h('h1', { class: 'hero-title is-long' }, title),
+      first && h('p', {}, `${signed(table[0].total_score)} points after ${plural(r.totalRounds, 'round')}.`,
+        names(2) && ` Second place: ${names(2)}.`)),
+    h('div', { class: 'hero-action' }, !closed && h('p', { class: 'notice' }, 'Champion bonuses have not been added yet, so the final order can still change.'), linkButton('#/standings', closed ? 'Final standings' : 'Standings'), state.me.member && linkButton('#/history', 'Past seasons', 'secondary'))
   ];
 }
 
@@ -106,14 +109,14 @@ export function ranked(rows) {
   return rows.map((row, i) => { if (!i || row.total_score !== rows[i - 1].total_score || row.exact !== rows[i - 1].exact) place = i + 1; return isNew(row) ? { ...row, place: '\u00b7', isNew: true } : { ...row, place }; });
 }
 
-function leaderList(rows) {
+function leaderList({ rows, story }) {
   if (!rows.length) return emptyState('No scores yet', 'The table starts after the first scored round.');
   const all = ranked(rows);
   const top = all.slice(0, 5);
   const mine = all.find(r => r.player_id === state.me.id);
   if (mine && !top.includes(mine)) top.push(mine);
   return [h('ol', { class: 'leaders' }, top.map(r => h('li', { class: r === mine && 'is-me' },
-    h('span', { class: ['place', `place-${r.place}`] }, r.place), h('span', { class: 'grow' }, properName(r.name), r === mine && h('small', {}, ' You')),
+    h('span', { class: ['place', `place-${r.place}`] }, r.place), h('span', { class: 'grow' }, properName(r.name), r === mine && h('small', {}, ' You')), movement(story.moved(r.player_id)),
     h('b', { class: 'num' }, r.isNew ? 'New' : signed(r.total_score))))), h('a', { class: 'more-link', href: '#/standings' }, 'Full standings')];
 }
 

@@ -32,23 +32,26 @@ const pickSet = n => { const d = i => drivers[(i * 7 + n * 3) % 22].name; const 
 const names = ['Asha Rao', 'Ben Carter', 'Chen Li', 'Dev Player', HOSTILE, 'Elena Rossi', 'Farid Nasser', 'Grace Kim', 'Hugo Martin', 'Ines Costa'];
 const totals = [-12, -18, -18, -31, -40, -44, -52, -61, -70, -95];
 const board = names.map((name, i) => ({ player_id: i + 1, name, total_score: totals[i], races: 3, is_vip: i === 0 ? 1 : 0, season_driver: drivers[i].name, season_constructor: teams[i % 11].name }));
+const seasonRounds = ['australian', 'chinese', 'japanese'].map((slug, i) => ({ round: i + 1, slug, name: `${races[i][0]} Grand Prix` }));
+const firstTwo = [[-9, -2], [-4, -6], [-7, -5], [-3, -8], [-14, -10], [-20, -11], [-16, -22], [-25, -19], [-30, -12], [-28, -33]];
+const progress = () => ({ rounds: seasonRounds, players: Object.fromEntries(totals.map((total, i) => [i + 1, { scores: [...firstTwo[i], total - firstTwo[i][0] - firstTwo[i][1]], exact: [2, 1, 3], extra: 0 }])) });
 const result = () => ({ meta: { meeting: 'Japanese Grand Prix', session_name: 'Race', session_type: 'Race', archive_path: 'x/' }, drivers: Object.fromEntries(drivers.map(d => [d.num, { name: d.name.replace(/\S+$/, s => s.toUpperCase()), team: d.team, team_color: d.color }])),
   results: drivers.map((d, i) => ({ position: i + 1, driver_number: String(d.num), gap_to_leader: i ? `+${(i * 3.217).toFixed(3)}` : null, best_lap_time: `1:3${i % 10}.${100 + i}`, laps_completed: i > 19 ? 31 : 53, retired: i > 19, stints: [{ compound: 'MEDIUM' }, { compound: 'HARD' }] })) });
 
 function createMock() {
-  const s = { scenario: 'open', isAdmin: true, member: true, playing: true, newcomer: false, invites: [{ id: 2, code: 'BOXBOX22', places: 5, used: 2, people: 'Asha Rao, Ben Carter', link: 'http://localhost/?invite=BOXBOX22' }, { id: 1, code: 'GRIDGRID', places: 1, used: 1, people: 'Chen Li', link: 'http://localhost/?invite=GRIDGRID' }], boards: 0, hang: 0, silent: null, nextMs: 500, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [], failPost: null, delayPost: 0, serverAhead: 0, slug: null };
+  const s = { scenario: 'open', isAdmin: true, member: true, playing: true, newcomer: false, invites: [{ id: 2, code: 'BOXBOX22', places: 5, used: 2, people: 'Asha Rao, Ben Carter', link: 'http://localhost/?invite=BOXBOX22' }, { id: 1, code: 'GRIDGRID', places: 1, used: 1, people: 'Chen Li', link: 'http://localhost/?invite=GRIDGRID' }], country: null, boards: 0, hang: 0, silent: null, overtake: false, flag: 'AllClear', nextMs: 500, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [], failPost: null, delayPost: 0, serverAhead: 0, slug: null };
   const lockIn = () => (s.scenario === 'open' ? 30 : -2);
   const nextRace = () => {
     const status = { open: 'open', locked: 'locked', live: 'locked', complete: 'season_complete' }[s.scenario];
     const r = race(s.scenario === 'complete' ? 11 : CURRENT - 1, s.scenario === 'complete' ? -1600 : lockIn());
-    return { ...r, slug: s.slug || r.slug, serverTime: iso(s.serverAhead), status, isLocked: status !== 'open', lockTime: r.sessions.sprintQuali || r.sessions.quali,
+    return { ...r, slug: s.slug || r.slug, countryCode: s.country || r.countryCode, serverTime: iso(s.serverAhead), status, isLocked: status !== 'open', lockTime: r.sessions.sprintQuali || r.sessions.quali,
       nextSession: status === 'season_complete' ? null : status === 'open' ? { key: 'fp1', label: 'Practice 1', time: r.sessions.fp1 } : { key: 'sprint', label: 'Sprint', time: r.sessions.sprint } };
   };
   const weather = () => (s.forecast ? { source: 'forecast', airTemp: 22.4, trackTemp: null, humidity: 64, windKmh: 11, raining: false, observedAt: iso(0) }
     : { source: 'live', airTemp: 27.2, trackTemp: 41, humidity: 60, windKmh: 12, raining: false, observedAt: iso(-.05) });
   const liveBoard = () => s.scenario !== 'live' ? { live: false, stale: true, status: null, timing: { drivers: [] }, raceControl: [], pits: null, teamRadio: null, weather: null, nextSession: nextRace().nextSession, fetchedAt: iso(0) } : {
     live: true, stale: false, fetchedAt: iso(0), nextSession: null, weather: weather(),
-    status: { session: { Name: 'Race', Type: 'Race', Meeting: { Name: 'Miami Grand Prix' } }, lap_count: { CurrentLap: 23, TotalLaps: 57 }, track_status: { Status: '1', Message: 'AllClear' } },
+    status: { session: { Name: 'Race', Type: 'Race', Meeting: { Name: 'Miami Grand Prix' } }, lap_count: { CurrentLap: 23, TotalLaps: 57 }, track_status: { Status: '1', Message: s.flag } },
     timing: { drivers: drivers.map((d, i) => ({ driver_number: String(d.num), name: d.name, acronym: d.name.split(' ').pop().slice(0, 3).toUpperCase(), team: d.team, team_colour: d.color.slice(1), position: String(i + 1), gap_to_leader: i ? `+${(i * 1.4).toFixed(3)}` : null, interval: i ? '+1.400' : null, tyre_compound: i % 3 ? 'HARD' : 'MEDIUM', tyre_laps: 12, last_lap_time: '1:31.204', last_lap_overall_best: i === 2, last_lap_personal_best: i === 4, best_lap_time: '1:30.9', laps_completed: 23, retired: i === 21, in_pit: i === 9, sectors: [{ value: '29.1', overall_best: i === 2 }, { value: '33.0', personal_best: i === 5 }, { value: '28.7' }] })) },
     raceControl: [{ Utc: '2027-05-02T20:31:04', Lap: 21, Message: 'TRACK LIMITS: CAR 4 WARNING' }, { Utc: '2027-05-02T20:10:00', Lap: 9, Message: 'GREEN FLAG' }],
     pits: { drivers: [{ driver_number: '16', acronym: 'LEC', total_stops: 1, pit_stops: [{ stop_number: 1, lap: 18, compound: 'HARD' }] }] },
@@ -60,13 +63,19 @@ function createMock() {
     '/api/my-prediction': () => s.predictions && { season: 2027, race_slug: nextRace().slug, ...s.predictions }, '/api/draft-picks': () => s.draft && { season: 2027, race_slug: nextRace().slug, ...s.draft }, '/api/season-picks': () => ({ ...s.seasonPicks, seasonLockTime: iso(s.scenario === 'open' ? 30 : -400), seasonLocked: s.scenario !== 'open' }),
     '/api/predictions': () => s.scenario === 'open' ? [403, { error: 'hidden', message: 'Picks are hidden until the lock.', code: 'PICKS_HIDDEN' }] : s.scenario === 'complete' ? [] : names.map((user_name, i) => ({ player_id: i + 1, user_name, round: 4, race_name: 'Miami Grand Prix', submitted_at: iso(-4), ...pickSet(i) })),
     '/api/season-leaderboard': () => (s.newcomer ? [...board, { player_id: 11, name: 'Nia New', total_score: 0, races: 0, is_vip: 0, season_driver: null, season_constructor: null }] : board),
+    '/api/season-progress': progress,
     '/api/seasons': () => [{ season: 2027, status: s.closed ? 'closed' : 'open', players: 10, winner: s.closed ? 'Asha Rao' : null }, { season: 2026, status: 'closed', players: 6, winner: 'Asha Rao', driver_champion: 'Kimi Antonelli', constructor_champion: 'Mercedes' }],
     '/api/standings/drivers': () => ({ source: 'live', standings: drivers.map((d, i) => ({ position: i + 1, name: d.name, team: d.team, points: 200 - i * 9, wins: i < 3 ? 3 - i : 0, podiums: i < 6 ? 6 - i : 0 })) }),
     '/api/standings/constructors': () => ({ source: 'live', standings: teams.map((t, i) => ({ position: i + 1, team: t.name, points: 380 - i * 31, wins: i < 2 ? 2 : 0 })) }),
     '/api/live/board': url => { // like the server: only the changes, for who has a version
       s.boards += 1;
       if (s.scenario !== 'live') return liveBoard();
-      if (url.searchParams.get('have') !== 'v1') return { ...liveBoard(), version: 'v1', nextMs: s.nextMs, silentSeconds: s.silent };
+      if (!/^v[12]$/.test(url.searchParams.get('have'))) return { ...liveBoard(), version: 'v1', nextMs: s.nextMs, silentSeconds: s.silent };
+      if (s.overtake) { // the third passes the second, and is then close behind the leader
+        const rows = liveBoard().timing.drivers; const [second, third] = [rows[1], rows[2]];
+        Object.assign(third, { position: '2', gap_to_leader: '+0.700', interval: '+0.700' }); Object.assign(second, { position: '3', gap_to_leader: '+12.700', interval: '+12.000' });
+        return { version: 'v2', base: 'v1', status: liveBoard().status, nextMs: s.nextMs, fetchedAt: iso(0), timing: { drivers: [rows[0], third, second, ...rows.slice(3)] } };
+      }
       return { version: 'v1', base: 'v1', nextMs: s.nextMs, silentSeconds: s.silent, fetchedAt: iso(0), timing: { drivers: liveBoard().timing.drivers.map((row, i) => ({ driver_number: row.driver_number, ...(i === 1 && { gap_to_leader: '+9.876' }), ...(i === 9 && { in_pit: null }) })) } };
     }, '/api/live/weather': weather,
     '/api/live/results': () => [['2027_R04_Sprint.json', 'Sprint', 'Miami Grand Prix', 4, '2027-05-01'], ['2027_R03_Race.json', 'Race', 'Japanese Grand Prix', 3, '2027-03-28'], ['2027_R03_Qualifying.json', 'Qualifying', 'Japanese Grand Prix', 3, '2027-03-27'], ['2027_R02_Race.json', 'Race', 'Chinese Grand Prix', 2, '2027-03-14']].map(([filename, session_name, meeting, round, date]) => ({ filename, session_name, session_type: session_name, meeting, round, date, circuit: races[round - 1][2] })),

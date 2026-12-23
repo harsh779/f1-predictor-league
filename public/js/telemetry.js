@@ -83,6 +83,8 @@ function draw(canvas, samples, color) {
   canvas.width = width * ratio; canvas.height = height * ratio;
   const ctx = canvas.getContext('2d');
   ctx.scale(ratio, ratio);
+  const css = getComputedStyle(document.documentElement);
+  const [grid, text, green, red] = ['--line', '--muted', '--green', '--red'].map(name => css.getPropertyValue(name).trim());
   const step = Math.max(1, Math.floor(samples.length / 3000));
   const points = samples.filter((_, i) => i % step === 0);
   const useDistance = points.some(p => p.d > 0);
@@ -92,13 +94,13 @@ function draw(canvas, samples, color) {
   const x = i => left + ((xs[i] - xs[0]) / span) * (right - left);
   const panels = [
     { label: 'km/h', top: 8, h: height * 0.48, min: 0, max: Math.max(300, ...points.map(p => p.v ?? 0)), lines: [['v', color, 1.6]] },
-    { label: 'rpm', top: height * 0.55, h: height * 0.17, min: 4000, max: 14000, lines: [['rpm', '#5b5b6b', 1]] },
-    { label: '%', top: height * 0.78, h: height * 0.18, min: 0, max: 100, lines: [['thr', '#0a7d35', 1.2], ['brk', '#c80500', 1.2]] }
+    { label: 'rpm', top: height * 0.55, h: height * 0.17, min: 4000, max: 14000, lines: [['rpm', text, 1]] },
+    { label: '%', top: height * 0.78, h: height * 0.18, min: 0, max: 100, lines: [['thr', green, 1.2], ['brk', red, 1.2]] }
   ];
-  ctx.font = '11px "Titillium Web", sans-serif';
+  ctx.font = '12px "Bricolage Grotesque", sans-serif';
   for (const panel of panels) {
     const y = v => panel.top + panel.h * (1 - Math.min(1, Math.max(0, (v - panel.min) / (panel.max - panel.min))));
-    ctx.strokeStyle = '#e2e2e8'; ctx.lineWidth = 1; ctx.fillStyle = '#5b5b6b'; ctx.textAlign = 'right';
+    ctx.strokeStyle = grid; ctx.lineWidth = 1; ctx.fillStyle = text; ctx.textAlign = 'right';
     for (const v of [panel.min, panel.max]) {
       ctx.beginPath(); ctx.moveTo(left, y(v)); ctx.lineTo(right, y(v)); ctx.stroke();
       ctx.fillText(v >= 4000 ? `${Math.round(v / 1000)}k` : Math.round(v), left - 6, y(v) + 4);

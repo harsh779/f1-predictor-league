@@ -166,3 +166,19 @@ test('reminders go out once per window and never after the season', async t => {
     await check();
     assert.equal(app.world.messages.length, 4);
 });
+
+test('the season progress adds up to the table, and only members see it', async t => {
+    const app = await startApp();
+    t.after(app.stop);
+    const [ann, bob] = [await app.addPlayer('Ann'), await app.addPlayer('Bob')];
+    for (const player of [ann, bob]) await app.db.run("INSERT INTO entrants VALUES (2026, ?, '')", [player.id]);
+    const add = (player, round, kind, score, exact = 0) => app.db.run("INSERT INTO score_entries (season, player_id, kind, round, race_slug, race_name, score, exact, created_at) VALUES (2026, ?, ?, ?, ?, ?, ?, ?, '')", [player.id, kind, round, round && `race-${round}`, round && `Race ${round}`, score, exact]);
+    await add(ann, 2, 'prediction', -8, 1); await add(ann, 1, 'prediction', -10, 3);
+    await add(bob, 2, 'new_joiner', -23); await add(bob, 2, 'prediction', -4, 2); await add(bob, null, 'driver_champion', 50);
+    const { json } = await app.get('/api/season-progress', { as: ann });
+    assert.deepEqual(json.rounds.map(r => [r.round, r.slug, r.name]), [[1, 'race-1', 'Race 1'], [2, 'race-2', 'Race 2']]);
+    assert.deepEqual(json.players[ann.id], { scores: [-10, -8], exact: [3, 1], extra: 0 });
+    assert.deepEqual(json.players[bob.id], { scores: [null, -27], exact: [0, 2], extra: 50 });
+    for (const player of [ann, bob]) assert.equal(json.players[player.id].scores.reduce((a, b) => a + b, 0) + json.players[player.id].extra, await app.total(player));
+    assert.equal((await app.get('/api/season-progress', { anonymous: true })).status, 401);
+});

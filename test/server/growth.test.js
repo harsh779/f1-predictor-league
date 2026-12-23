@@ -236,7 +236,7 @@ test('a watcher sees the racing but nothing of the league, and can join with the
     app.beforeLock(1);
     await app.post('/predict', PICKS, { as: ann });
     for (const path of ['/api/me', '/api/live/board', '/api/calendar', '/api/next-race', '/api/config']) assert.equal((await app.get(path, { as: zoe })).status, 200, path);
-    const closed = [['GET', '/api/season-leaderboard'], ['GET', `/api/players/${ann.id}/scores`], ['GET', '/api/seasons'], ['GET', '/api/predictions'], ['GET', '/api/my-prediction'], ['GET', '/api/draft-picks'],
+    const closed = [['GET', '/api/season-leaderboard'], ['GET', '/api/season-progress'], ['GET', `/api/players/${ann.id}/scores`], ['GET', '/api/seasons'], ['GET', '/api/predictions'], ['GET', '/api/my-prediction'], ['GET', '/api/draft-picks'],
         ['GET', '/api/season-picks'], ['GET', '/api/push/key'], ['POST', '/predict'], ['POST', '/api/my-prediction'], ['POST', '/api/draft-picks'], ['POST', '/api/season-picks'], ['POST', '/api/play'], ['POST', '/api/push/subscribe']];
     for (const [method, path] of closed) {
         const { status, json, text } = await app.call(method, path, { as: zoe, body: method === 'POST' ? PICKS : undefined });
