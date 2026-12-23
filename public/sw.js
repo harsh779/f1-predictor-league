@@ -8,7 +8,7 @@ const SHELL = [
   '/css/base.css', '/css/components.css', '/css/screens.css',
   '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
   '/icons/icon-maskable-512.png', '/icons/apple-touch-180.png', '/icons/badge-96.png',
-  '/js/app.js', '/js/api.js', '/js/dom.js', '/js/state.js', '/js/format.js',
+  '/js/app.js', '/js/api.js', '/js/dom.js', '/js/theme.js', '/js/progress.js', '/js/share.js', '/js/state.js', '/js/format.js',
   '/js/toast.js', '/js/dialog.js', '/js/ui.js', '/js/pwa.js',
   '/js/push.js', '/js/score.js', '/js/driver.js', '/js/picker.js', '/js/telemetry.js', '/js/results.js',
   '/js/screens/home.js', '/js/screens/predict.js', '/js/screens/picks.js',

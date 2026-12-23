@@ -1,5 +1,6 @@
 import { events, getSaved, getWithAge } from './api.js';
 import { setServerTime } from './format.js';
+import { dressFor } from './theme.js';
 
 /** `me.member`: was invited and sees the league. `me.playing`: confirmed to play this season. Everybody else only watches. */
 export const state = { config: null, me: null };
@@ -9,9 +10,13 @@ export async function membershipChanged() {
   events.dispatchEvent(new Event('membership'));
 }
 
+let asking = null; // the app and the screen it opens with ask at the same time, but the server only once
 export async function nextRace(signal) {
-  const { data, isStale } = await getWithAge('/api/next-race', { signal });
+  asking ||= getWithAge('/api/next-race').finally(() => { asking = null; });
+  const { data, isStale } = await asking;
+  signal?.throwIfAborted();
   if (!isStale) setServerTime(data.serverTime);
+  dressFor(data);
   return data;
 }
 

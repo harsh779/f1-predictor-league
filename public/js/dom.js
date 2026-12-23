@@ -62,13 +62,12 @@ const ICONS = {
   dotsup: 'M12 5v.01M12 12v.01M12 19v.01'
 };
 
+export function svg(tag, attributes = {}, ...children) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, value);
+  return append(el, children);
+}
+
 export function icon(name, className = 'icon') {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('class', className);
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(SVG_NS, 'path');
-  path.setAttribute('d', ICONS[name] || '');
-  svg.append(path);
-  return svg;
+  return svg('svg', { viewBox: '0 0 24 24', class: className, 'aria-hidden': 'true' }, svg('path', { d: ICONS[name] || '' }));
 }

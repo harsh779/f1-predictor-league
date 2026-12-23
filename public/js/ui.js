@@ -1,5 +1,6 @@
 import { h, fill, icon } from './dom.js';
 import { countdown } from './format.js';
+import { bandColours, edge, emblem } from './theme.js';
 
 export const skeleton = (rows = 4) => h('div', { class: 'skeleton', role: 'status', 'aria-label': 'Loading' },
   Array.from({ length: rows }, () => h('span', {})));
@@ -41,6 +42,13 @@ export const card = (title, ...children) => h('section', { class: 'card' },
 
 export const pageHead = (title, subtitle, aside) => h('div', { class: 'page-head' },
   h('div', {}, h('h1', {}, title), subtitle && h('p', { class: 'muted' }, subtitle)), aside);
+
+/** The coloured head of a race, cut like its flag. */
+export const band = (code, ...children) => [h('div', { class: 'band', vars: bandColours(code) }, emblem(code), children), edge(code)];
+
+/** Places won or lost in the last round. */
+export const movement = places => places !== 0 && h('span', { class: ['moved', places > 0 ? 'is-up' : 'is-down'] },
+  h('span', { 'aria-hidden': 'true' }, places > 0 ? '\u25b2' : '\u25bc', Math.abs(places)), h('span', { class: 'sr-only' }, `${places > 0 ? 'up' : 'down'} ${Math.abs(places)}`));
 
 export function segments(label, items, current) {
   return h('nav', { class: 'segments', 'aria-label': label }, items.map(item =>

@@ -1,8 +1,10 @@
-import { h, icon } from '../dom.js';
+import { h, icon, svg } from '../dom.js';
 import { getSaved } from '../api.js';
 import { safeColor, state, teamByName } from '../state.js';
-import { properName, shortRace, signed } from '../format.js';
-import { emptyState, load, pageHead, segments, teamBar } from '../ui.js';
+import { plural, properName, shortRace, signed } from '../format.js';
+import { band, busy, emptyState, load, movement, pageHead, segments, teamBar } from '../ui.js';
+import { latestRound, seasonStory } from '../progress.js';
+import { shareResult } from '../share.js';
 import { driverLink } from '../driver.js';
 import { openScore } from '../score.js';
 import { ranked } from './home.js';
@@ -27,14 +29,61 @@ export default {
       head.querySelector('.page-head').append(h('label', { class: 'select-label' }, 'Season ',
         h('select', { on: { change: e => { location.hash = `#/standings/season/${e.target.value}`; } } }, seasons.map(s => h('option', { value: s.season, selected: s.season === season }, s.season)))));
     }).catch(() => {});
-    load(body, signal, () => getSaved(`/api/season-leaderboard?season=${season}`, { signal }), rows => league(rows, season, signal), { rows: 10 });
+    load(body, signal, async () => {
+      // The chart, the arrows and the result card are extras: the table never waits for a problem with them.
+      const extra = path => getSaved(path, { signal }).catch(() => null);
+      const [rows, progress, races] = await Promise.all([getSaved(`/api/season-leaderboard?season=${season}`, { signal }), extra(`/api/season-progress?season=${season}`), season === state.config.season ? extra('/api/calendar') : null]);
+      return { rows, progress, races };
+    }, data => league(data, season, signal), { rows: 10 });
   }
 };
 
-function league(rows, season, signal) {
+const CHART_PLAYERS = 10;
+/** Who passed whom: a line per player. In a large league the first ten and you, placed among each other. */
+function seasonChart(rows, progress) {
+  const small = seasonStory(progress, rows);
+  if (small.rounds.length < 2) return null;
+  const shown = rows.filter((row, i) => i < CHART_PLAYERS || row.player_id === state.me.id);
+  const { rounds, lines } = shown.length < rows.length ? seasonStory(progress, shown) : small;
+  const step = 226 / (rounds.length - 1); const gap = 34;
+  const x = i => 12 + i * step; const y = order => 16 + (order - 1) * gap;
+  const bottom = y(lines.length) + 38;
+  const every = Math.ceil(rounds.length / 8);
+  const line = ({ id, name, orders }) => {
+    const points = orders.map((order, i) => order && [x(i), y(order)]).filter(Boolean);
+    const d = points.map(([px, py], i) => (i ? `C${px - step / 2} ${points[i - 1][1]} ${px - step / 2} ${py} ${px} ${py}` : `M${px} ${py}`)).join('');
+    const [ex, ey] = points.at(-1);
+    const label = properName(name);
+    return svg('g', { class: id === state.me.id ? 'is-me' : 'other' }, svg('path', { d }), svg('circle', { cx: ex, cy: ey, r: 7 }),
+      svg('text', { x: ex + 14, y: ey + 5 }, label.length > 12 ? `${label.slice(0, 11)}\u2026` : label));
+  };
+  const me = lines.find(l => l.id === state.me.id);
+  const [first, second] = rows;
+  const lead = first.total_score - (second?.total_score ?? 0);
+  return h('section', { class: 'card season-story' }, h('h2', { class: 'card-title' }, lead > 0 ? `${properName(first.name)} leads by ${plural(lead, 'point')}` : 'Level at the top'),
+    svg('svg', { viewBox: `0 0 350 ${bottom}`, class: 'season-chart', role: 'img', 'aria-label': `Places after each of ${rounds.length} rounds. The table below has the same players in the same order.` },
+      rounds.map((round, i) => (i === rounds.length - 1 || (i % every === 0 && rounds.length - 1 - i >= every)) && svg('text', { x: x(i), y: bottom - 6, class: 'axis' }, `R${round.round ?? i + 1}`)),
+      lines.filter(l => l !== me).map(line), me && line(me)),
+    h('p', { class: 'fine' }, shown.length < rows.length ? 'Places after each round, among the first ten and you.' : 'Places after each round.'));
+}
+
+function resultCard(rows, progress, races, season) {
+  const latest = latestRound(progress, state.me.id);
+  if (!latest) return null;
+  const mine = ranked(rows).find(row => row.player_id === state.me.id);
+  const code = races?.find(race => race.slug === latest.slug)?.countryCode;
+  return h('section', { class: 'result-card' },
+    band(code, h('h2', {}, `Your ${shortRace(latest.name)}`), h('p', { class: 'result-score' }, signed(latest.score), h('span', {}, Math.abs(latest.score) === 1 ? ' point' : ' points'))),
+    h('div', { class: 'result-foot' }, h('p', {}, `${plural(latest.exact, 'exact call')}. Place ${mine.place} in the league.`),
+      h('button', { class: 'btn btn-primary', type: 'button', on: { click: event => busy(event.currentTarget, () =>
+        shareResult({ race: latest.name, code, score: latest.score, exact: latest.exact, place: mine.place, total: mine.total_score, season })) } }, icon('share'), 'Share result')));
+}
+
+function league({ rows, progress, races }, season, signal) {
   if (!rows.length) return emptyState('No players yet', 'The table fills as people confirm that they play.');
   const leader = rows[0].total_score;
-  return [h('div', { class: 'table-wrap' }, h('table', { class: 'table table-league' },
+  const { moved } = seasonStory(progress, rows);
+  return h('div', { class: 'league' }, seasonChart(rows, progress), resultCard(rows, progress, races, season), h('div', { class: 'league-table' }, h('div', { class: 'table-wrap' }, h('table', { class: 'table table-league' },
     h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Pos'), h('th', {}, 'Player'), h('th', { class: 'wide-only' }, 'Champion picks'), h('th', { class: 'num wide-only' }, 'Behind'), h('th', { class: 'num' }, 'Points'), h('th', {}, h('span', { class: 'sr-only' }, 'Rounds')))),
     h('tbody', {}, ranked(rows).map(row => {
       const id = `rounds-${row.player_id}`;
@@ -44,11 +93,11 @@ function league(rows, season, signal) {
         on: { click: () => { detail.hidden = !detail.hidden; if (!detail.hidden) showRounds(); toggle.setAttribute('aria-expanded', String(!detail.hidden)); } } }, icon('chevron', 'icon chevron'));
       return [h('tr', { class: row.player_id === state.me.id && 'is-me' },
         h('td', { class: 'num' }, h('span', { class: ['place', `place-${row.place}`] }, row.place)),
-        h('td', { class: 'strong' }, properName(row.name), row.player_id === state.me.id && h('small', { class: 'you' }, 'You'), row.is_vip ? h('span', { class: 'tag tag-gold' }, 'VIP') : null),
+        h('td', { class: 'strong' }, properName(row.name), row.player_id === state.me.id && h('small', { class: 'you' }, 'You'), row.is_vip ? h('span', { class: 'tag tag-gold' }, 'VIP') : null, movement(moved(row.player_id))),
         h('td', { class: 'wide-only muted' }, [row.season_driver, row.season_constructor].filter(Boolean).join(' / ') || 'No pick'),
         h('td', { class: 'num wide-only muted' }, row.isNew || row.total_score === leader ? '\u00b7' : leader - row.total_score),
         h('td', { class: 'num total' }, row.isNew ? 'New' : signed(row.total_score)), h('td', { class: 'num' }, toggle)), detail];
-    })))), h('p', { class: 'fine' }, 'Scores are usually negative. Closest to zero, or above it, wins. With equal points, the most exact calls win.')];
+    })))), h('p', { class: 'fine' }, 'Scores are usually negative. Closest to zero, or above it, wins. With equal points, the most exact calls win.')));
 }
 
 const roundList = (scores, open) => scores.length

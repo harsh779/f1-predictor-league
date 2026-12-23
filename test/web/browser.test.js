@@ -14,11 +14,15 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
   await new Promise(r => mock.server.listen(PORT, r));
   const browser = await chromium.launch({ channel: 'chrome' });
   t.after(async () => { await browser.close(); mock.server.closeAllConnections(); mock.server.close(); });
+  // WEB_PART=2/4 runs every fourth step, starting with the second, so that parts can run side by side.
+  const [part, parts] = (process.env.WEB_PART || '1/1').split('/').map(Number);
+  const everyStep = t.test.bind(t); let steps = 0;
+  t.test = (...step) => ((steps += 1) % parts === part % parts ? everyStep(...step) : null);
   const initial = { ...mock.state };
   const ready = page => page.waitForFunction(() => !document.querySelector('.boot, main .skeleton'), null, { timeout: 8000 });
-  const open = async (hash = '#/home', set = {}, { width = 390, query = '', userAgent, before } = {}) => {
+  const open = async (hash = '#/home', set = {}, { width = 390, query = '', userAgent, before, colorScheme = 'light' } = {}) => {
     Object.assign(mock.state, initial, { predictions: null, draft: null, seasonPicks: {}, posts: [] }, set);
-    const context = await browser.newContext({ viewport: { width, height: width < 900 ? 844 : 900 }, ...(userAgent && { userAgent }) });
+    const context = await browser.newContext({ viewport: { width, height: width < 900 ? 844 : 900 }, colorScheme, ...(userAgent && { userAgent }) });
     await before?.(context);
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
@@ -106,6 +110,76 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     await page.getByText('+9.876').waitFor({ timeout: 8000 });
     const shown = await text(page);
     assert.match(shown, /TRACK LIMITS: CAR 4 WARNING/); assert.match(shown, /1 stop/); assert.match(shown, /1:31\.204/); assert.match(shown, /\+2\.800/);
+    await page.context().close();
+  });
+
+  await t.test('an overtake moves the driver, the space shows the gap, and a safety car ends the fights', async () => {
+    const page = await open('#/live', { scenario: 'live' });
+    const row = name => page.locator('.table-live tbody tr', { hasText: name });
+    const space = name => row(name).evaluate(el => Number.parseInt(el.style.getPropertyValue('--space'), 10));
+    await row('NOR').waitFor();
+    await row('NOR').evaluate(el => { el.keptFromBefore = true; });
+    assert.equal(await page.locator('.is-fight').count(), 0);
+    mock.state.overtake = true;
+    await page.waitForFunction(() => document.querySelector('.table-live tbody tr:nth-child(2)')?.textContent.includes('NOR'));
+    assert.ok(await row('NOR').evaluate(el => el.keptFromBefore && el.getAnimations({ subtree: true }).some(a => a.effect.getKeyframes().some(k => /translateY/.test(k.transform)))), 'the same row slides to its new place');
+    assert.match(await row('NOR').getAttribute('class'), /is-fight/);
+    assert.equal(await space('NOR'), 0); assert.equal(await space('HAD'), 55, 'twelve seconds behind');
+    await shot(page, 'live-overtake-390', false);
+    mock.state.flag = 'SCDeployed';
+    await page.getByText('Safety car').waitFor();
+    assert.equal(await page.locator('.is-fight').count(), 0);
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
+  await t.test('your picks are compared with the race, and only in the race', async () => {
+    const page = await open('#/live', { scenario: 'live', predictions: { ...pickAll, p1: 'Max Verstappen', p2: 'Oscar Piastri', p21: 'Valtteri Bottas' } });
+    const mine = page.locator('.mine');
+    await mine.getByText('1 of 7 exact').waitFor();
+    await mine.locator('summary').click();
+    assert.match(await mine.innerText(), /Verstappen\s+Exact/); assert.match(await mine.innerText(), /Piastri\s+Now P4, 2 off/); assert.match(await mine.innerText(), /Bottas\s+Out, 1 off/);
+    await shot(page, 'live-mine-390', false);
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
+  await t.test('the app wears the colours of the race, on every screen, in light and dark', async () => {
+    const page = await open('#/rules', { country: 'gb' });
+    const colour = name => page.evaluate(n => document.documentElement.style.getPropertyValue(n), name);
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--race') === '#012169');
+    const day = await colour('--bg');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.waitForFunction(before => document.documentElement.style.getPropertyValue('--bg') !== before, day);
+    mock.state.country = 'be';
+    await go(page, 'home');
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--race') === '#fdda24');
+    assert.equal(await page.locator('meta[name=theme-color]').getAttribute('content'), '#fdda24');
+    assert.equal(await page.locator('.hero .edge-blocks').count(), 1);
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  });
+
+  await t.test('the season is drawn, and a result is shared as a picture without other names', async () => {
+    const page = await open('#/standings', {}, { before: context => context.addInitScript(() => { navigator.canShare = () => Boolean(window.shareMenu); navigator.share = async data => { window.shared = data.files[0].type; }; }) });
+    await page.getByText('Asha Rao leads by 6 points').waitFor();
+    assert.equal(await page.locator('.season-chart path').count(), 10);
+    assert.match(await page.locator('.table-league tbody tr', { hasText: 'Chen Li' }).innerText(), /up 2/);
+    assert.match(await page.locator('.result-card').innerText(), /Japanese GP[\s\S]*20[\s\S]*3 exact calls\. Place 4/);
+    const [saved] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Share result' }).click()]);
+    const picture = require('fs').readFileSync(await saved.path());
+    assert.deepEqual([...picture.subarray(1, 4)].map(c => String.fromCharCode(c)).join(''), 'PNG');
+    assert.deepEqual([picture.readUInt32BE(16), picture.readUInt32BE(20)], [1080, 1350]);
+    if (SHOTS) require('fs').writeFileSync(`${SHOTS}/share.png`, picture);
+    await page.evaluate(() => { window.shareMenu = true; });
+    await page.getByRole('button', { name: 'Share result' }).click();
+    await page.waitForFunction(() => window.shared === 'image/png'); // a phone opens its own share menu
+    assert.deepEqual(page.problems, []);
+    // The table does not depend on the chart.
+    mock.state.fail = '/api/season-progress';
+    await go(page, 'home'); await go(page, 'standings');
+    await page.locator('.table-league').waitFor();
+    mock.state.fail = null;
     await page.context().close();
   });
 
@@ -655,6 +729,27 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     assert.deepEqual(page.problems, []);
     await page.context().close();
   });
+
+  for (const [country, colorScheme] of [['bh', 'light'], ['bh', 'dark'], ['be', 'light'], ['be', 'dark'], ['us', 'dark'], ['az', 'light']]) {
+    await t.test(`all text can be read: ${country}, ${colorScheme}`, async () => {
+      for (const [id, scenario] of [['home', 'open'], ['predict', 'open'], ['predict', 'locked'], ['live', 'live'], ['standings', 'open'], ['calendar', 'open'], ['more', 'open'], ['admin', 'open']]) {
+        const page = await open(`#/${id}`, { scenario, country, predictions: scenario === 'open' ? null : pickAll }, { colorScheme });
+        await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--race'));
+        await page.waitForTimeout(150);
+        const faint = await page.evaluate(() => {
+          const rgba = value => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = value; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data]; };
+          const light = c => c.slice(0, 3).map(v => v / 255).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+          const ground = el => { for (let e = el; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (rgba(c)[3] === 255) return rgba(c); } return rgba(getComputedStyle(document.body).backgroundColor); };
+          return [...document.querySelectorAll('body *')].filter(e => e.offsetParent && !e.closest('svg, :disabled') && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())).map(e => {
+            const style = getComputedStyle(e); const [a, b] = [light(rgba(style.color)), light(ground(e))].sort((x, y) => y - x);
+            return { text: e.textContent.trim().slice(0, 30), ratio: (a + 0.05) / (b + 0.05), least: Number.parseFloat(style.fontSize) >= 24 ? 3 : 4.5 };
+          }).filter(x => x.ratio < x.least).map(x => `${x.text}: ${x.ratio.toFixed(2)}`);
+        });
+        assert.deepEqual([...new Set(faint)], [], `${id} ${scenario}`);
+        await page.context().close();
+      }
+    });
+  }
 
   for (const width of [390, 768, 1440]) {
     await t.test(`every screen is clean at ${width}px`, async () => {

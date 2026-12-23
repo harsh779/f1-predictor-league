@@ -1,6 +1,6 @@
 import { h, fill, icon } from './dom.js';
 import { events, getSaved, ApiError, forgetSaved, forgetStale } from './api.js';
-import { state } from './state.js';
+import { state, nextRace } from './state.js';
 import { dateTime } from './format.js';
 import { closeAllDialogs } from './dialog.js';
 import { errorState } from './ui.js';
@@ -20,6 +20,7 @@ import more from './screens/more.js';
 import admin from './screens/admin.js';
 import join, { joinWith } from './screens/join.js';
 import { toast } from './toast.js';
+import { startTheme } from './theme.js';
 
 const screens = { home, predict, picks, live, standings, calendar, grid, rules, history, more, admin, join };
 const LEAGUE_ONLY = ['predict', 'picks', 'history'];
@@ -29,6 +30,7 @@ const WATCH_TABS = [['home', 'Home'], ['live', 'Live'], ['standings', 'Standings
 const PARENT = { join: 'more', grid: 'more', rules: 'more', history: 'more', admin: 'more' };
 const mobileParent = id => (id === 'picks' ? 'predict' : id === 'calendar' && state.me.member ? 'more' : PARENT[id] || id);
 
+startTheme();
 const main = document.getElementById('main');
 let leave = null;
 const query = new URLSearchParams(location.search);
@@ -81,6 +83,7 @@ function signedOut() {
   state.me = null;
   show(false);
   renderAuth(main, loginError);
+  nextRace().catch(() => {}); // the colours of the race
   loginError = null;
 }
 
@@ -134,6 +137,7 @@ async function start() {
   drawNav();
   show(true);
   route();
+  nextRace().catch(() => {}); // the colours of the race, also on screens that do not ask for it
   syncPush().catch(() => {});
 }
 
