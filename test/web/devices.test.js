@@ -31,11 +31,10 @@ test('two devices of one person in Chrome', { skip: !chromium && 'playwright-cor
     await loseAnswer(phone, '**/api/season-picks'); await choose(phone, 'season_driver', 'George Russell'); await choose(phone, 'season_constructor', 'Mercedes');
     await phone.getByText(/^Not saved/).waitFor(); assert.equal((await stored(me, '/api/season-picks')).season_driver, 'George Russell');
     await go(phone, 'rules'); await phone.unrouteAll({ behavior: 'ignoreErrors' });
-    app.world.now += 60_000; await go(laptop, 'home'); await go(laptop, 'predict');
-    await laptop.evaluate(() => { const real = Date.now; Date.now = () => real() + 60_000; });
+    await go(laptop, 'home'); await go(laptop, 'predict');
     await choose(laptop, 'season_driver', 'Lando Norris'); await laptop.waitForTimeout(400); await choose(laptop, 'season_constructor', 'McLaren'); await laptop.waitForTimeout(600);
     assert.deepEqual(await stored(me, '/api/season-picks').then(p => [p.season_driver, p.season_constructor]), ['Lando Norris', 'McLaren']);
-    app.world.now += 60_000; await go(phone, 'predict'); await phone.waitForTimeout(1200);
+    await go(phone, 'predict'); await phone.waitForTimeout(1200);
     assert.deepEqual(await stored(me, '/api/season-picks').then(p => [p.season_driver, p.season_constructor]), ['Lando Norris', 'McLaren'], 'nobody tapped anything on the phone');
     assert.match(await phone.innerText('#pick-season_driver'), /Lando Norris/);
     assert.equal(await phone.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('league:unsent')).length), 0);
@@ -47,7 +46,7 @@ test('two devices of one person in Chrome', { skip: !chromium && 'playwright-cor
     const phone = await device(me); await go(phone, 'home');
     const free = ['George Russell', 'Lando Norris', 'Max Verstappen', 'Charles Leclerc', 'Lewis Hamilton', 'Oscar Piastri', 'Carlos Sainz', 'Pierre Gasly'];
     const newer = { ...old, w_race_loser: free.find(name => name !== old.w_race_loser), p1: old.p2, p2: old.p1 };
-    app.world.now += 60_000; assert.equal((await app.post('/predict', newer, { as: me })).status, 200);
+    assert.equal((await app.post('/predict', newer, { as: me })).status, 200);
     await phone.route('**/api/my-prediction', route => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
     await go(phone, 'predict'); await phone.waitForTimeout(500);
     const posts = []; phone.on('request', request => { if (request.method() === 'POST') posts.push(request.postData()); });
@@ -59,6 +58,20 @@ test('two devices of one person in Chrome', { skip: !chromium && 'playwright-cor
     const draft = await stored(me, '/api/draft-picks');
     assert.deepEqual(['p1', 'p2', 'p10', 'w_race_loser'].map(id => draft[id]), [newer.p1, newer.p2, other, newer.w_race_loser]);
     assert.match(await phone.innerText('#pick-p1'), new RegExp(newer.p1));
+    assert.deepEqual(phone.problems, []); await phone.context().close();
+  });
+
+  await t.test('a pick changed while the submission is on its way is not lost, whichever arrives first', async () => {
+    const [,,, me] = players; const full = picksFor(me, calendar[0]); await app.post('/predict', full, { as: me });
+    const phone = await device(me); const used = new Set(['p1', 'p2', 'p3', 'p10', 'p11', 'p21', 'p22'].map(id => full[id]));
+    const [first, second] = ['George Russell', 'Lando Norris', 'Max Verstappen', 'Charles Leclerc', 'Lewis Hamilton', 'Oscar Piastri', 'Carlos Sainz', 'Pierre Gasly', 'Esteban Ocon', 'Oliver Bearman', 'Liam Lawson'].filter(name => !used.has(name));
+    await phone.route('**/predict', async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.continue().catch(() => {}); });
+    await choose(phone, 'p1', first); await phone.getByRole('button', { name: 'Submit changes' }).click();
+    await phone.waitForTimeout(500); await choose(phone, 'p2', second);
+    await phone.getByText(/without the change you just made/).waitFor(); await phone.getByText(/Draft saved/).waitFor();
+    assert.equal((await stored(me, '/api/my-prediction')).p1, first); assert.equal((await stored(me, '/api/my-prediction')).p2, full.p2);
+    const draft = await stored(me, '/api/draft-picks'); assert.deepEqual([draft.p1, draft.p2], [first, second]);
+    await go(phone, 'home'); await go(phone, 'predict'); assert.match(await phone.innerText('#pick-p2'), new RegExp(second));
     assert.deepEqual(phone.problems, []); await phone.context().close();
   });
 

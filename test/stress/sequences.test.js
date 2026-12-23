@@ -40,6 +40,7 @@ async function sequence(seed, t) {
         arrive: async () => { count += 1; people.push(await app.addPlayer(`Person ${count}`, { member: roll() < 0.8 })); },
         play: () => post('/api/play', {}, any(people)),
         draft: () => post('/api/draft-picks', roll() < 0.5 ? picks(now()) : { p1: any(names), race_slug: now().slug }, any(people)),
+        change: () => post('/api/draft-picks', { race_slug: now().slug, changes: Object.fromEntries([any(['p1', 'p2', 'p22', 'c1', 'w_race_loser']), any(['p3', 'p10'])].map(id => [id, { value: roll() < 0.1 ? null : id === 'c1' ? any(teams) : any(names), at: app.world.now - Math.floor(roll() * 90_000) }])) }, any(people)),
         submit: () => post('/predict', picks(now()), any(people)),
         champions: () => post('/api/season-picks', { season_driver: any(names), season_constructor: any(teams) }, any(people)),
         profile: () => post('/api/profile', { name: `${any(['Ace', 'Kay', 'Zed', 'Moe'])} ${Math.floor(roll() * 6)}`, color: any([null, '#c8102e', '#f2b705']), number: any([null, 1, 2, 3, 4]) }, any(people)),
@@ -59,7 +60,7 @@ async function sequence(seed, t) {
             round += 1; if (round <= 5) app.beforeLock(round);
         }
     };
-    const weights = { arrive: 3, play: 5, draft: 6, submit: 9, champions: 3, profile: 5, device: 2, vip: 1, adjust: 2, remove: 1, merge: 1, import: 1, invite: 2, rescore: 2, later: 3 };
+    const weights = { arrive: 3, play: 5, draft: 3, change: 7, submit: 9, champions: 3, profile: 5, device: 2, vip: 1, adjust: 2, remove: 1, merge: 1, import: 1, invite: 2, rescore: 2, later: 3 };
     const bag = Object.entries(weights).flatMap(([name, weight]) => Array(weight).fill(name));
 
     const { cached } = app.db; const remembered = { get: cached.get, all: cached.all };

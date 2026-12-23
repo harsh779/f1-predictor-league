@@ -7,8 +7,7 @@ module.exports = function playerRoutes({ config, league, players, invites, push,
     const router = Router();
     const member = [requirePlayer, requireMember];
     const submit = async (req, res) => {
-        await league.submit(req.player.id, req.body, req.receivedAt);
-        res.json({ success: true });
+        res.json({ success: true, submitted_at: await league.submit(req.player.id, req.body, req.receivedAt) });
     };
 
     router.get('/api/me', requirePlayer, async (req, res) => res.json({

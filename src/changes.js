@@ -6,12 +6,13 @@
  * `floor` is when the stored values were chosen as a whole. A clock that runs ahead cannot win over the present.
  */
 function applyChanges({ values, times = {}, floor = 0, changes, now }) {
-    const next = { values: { ...values }, times: { ...times }, applied: false };
+    // Every stored value gets its moment, so that the first single change does not leave the others without one.
+    const next = { values: { ...values }, times: Object.fromEntries(Object.keys(values).map(field => [field, times[field] ?? floor])), applied: false };
     for (const [field, change] of Object.entries(changes)) {
         const at = Math.min(Number.isFinite(change?.at) ? change.at : now, now);
-        if (at < (times[field] ?? floor)) continue;
-        next.applied ||= next.values[field] !== change.value || times[field] !== at;
-        next.values[field] = change.value;
+        if (at < (next.times[field] ?? floor)) continue;
+        next.applied ||= next.values[field] !== change?.value || next.times[field] !== at;
+        next.values[field] = change?.value;
         next.times[field] = at;
     }
     return next;

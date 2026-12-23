@@ -80,9 +80,11 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
     async function changeDraft(playerId, race, changes) {
         const key = [season, race.slug, playerId];
         // Remembered rows are right here: every write goes through this process, and those of one player in order.
-        const [draft, sent] = await Promise.all([
+        const [stored, sent] = await Promise.all([
             db.cached.get('SELECT picks, saved_at, changed FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', key),
             db.cached.get('SELECT picks, submitted_at FROM predictions WHERE season = ? AND race_slug = ? AND player_id = ?', key)]);
+        // Imported picks can be newer than a draft that was never sent.
+        const draft = stored && (!sent || Date.parse(stored.saved_at) >= Date.parse(sent.submitted_at)) ? stored : null;
         const known = cleanPicks(Object.fromEntries(Object.entries(changes).map(([field, change]) => [field, change?.value])));
         const next = applyChanges({
             values: cleanPicks(JSON.parse((draft || sent)?.picks || '{}')), times: JSON.parse(draft?.changed || '{}'),
@@ -117,6 +119,7 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             await playerTurn(playerId, () => db.batch([...pickStatements(race, playerId, picks, 'player-submit'),
                 { sql: 'DELETE FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', args: [season, race.slug, playerId] }]));
             onChange('prediction-submit');
+            return timestamp();
         },
 
         async mine(playerId) {

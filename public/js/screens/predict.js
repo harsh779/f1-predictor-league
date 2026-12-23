@@ -1,7 +1,7 @@
 import { h, fill, icon } from '../dom.js';
-import { getSaved, getWithAge, post, readSaved, remember } from '../api.js';
+import { getWithAge, post, readSaved, remember } from '../api.js';
 import { askForPicks, driverByName, membershipChanged, myPicks, nextRace, state, teamByName } from '../state.js';
-import { dateTime, shortRace, time } from '../format.js';
+import { clockKnown, dateTime, notBefore, shortRace, time } from '../format.js';
 import { countdownView, emptyState, linkButton, load, pageHead, segments, teamBar, busy } from '../ui.js';
 import { openPicker } from '../picker.js';
 import { unsentChanges } from '../unsent.js';
@@ -77,16 +77,16 @@ export default {
     settle(readSaved('/api/season-picks')?.data || {});
     let champion = null; let championCopy = false;
     load(champions, signal, async ask => {
-      const { data, isStale } = await getWithAge('/api/season-picks', ask);
-      championCopy = isStale;
-      if (isStale && !ask.saved) championsAgain();
+      const [{ data, isStale }] = await Promise.all([getWithAge('/api/season-picks', ask), ask.saved ? null : nextRace(signal).catch(() => null)]);
+      championCopy = isStale || !clockKnown();
+      if (championCopy && !ask.saved) championsAgain();
       return data;
     }, data => { settle(data); champion = championCard(data, championCopy); return champion.el; }, { rows: 3, instant: true, refresh: data => { settle(data); if (!championCopy) champion.refresh(data); } });
     const championsAgain = () => {
       const timer = setTimeout(async () => {
-        const { data, isStale } = await getWithAge('/api/season-picks', { signal }).catch(() => ({ isStale: true }));
+        const [{ data, isStale }] = await Promise.all([getWithAge('/api/season-picks', { signal }).catch(() => ({ isStale: true })), nextRace(signal).catch(() => null)]);
         if (signal.aborted) return;
-        if (isStale) championsAgain(); else { settle(data); champion.refresh(data); }
+        if (isStale || !clockKnown()) championsAgain(); else { settle(data); champion.refresh(data); }
       }, 5000);
       signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
     };
@@ -146,13 +146,16 @@ function formView(race, answer, signal, reload, ready, waiting) {
   const submit = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Submit picks');
   const say = (text, kind = '') => { status.textContent = text; status.className = `save-state ${kind}`; };
 
-  const saveDraft = async keepalive => {
-    clearTimeout(timer); timer = null;
+  let submitting = false;
+  let saving = Promise.resolve(); // drafts and submissions go one after the other, so that none overtakes
+  const saveDraft = keepalive => { clearTimeout(timer); timer = null; saving = saving.then(() => sendDraft(keepalive)); };
+  const sendDraft = async keepalive => {
     say('Saving draft');
     try {
       const changes = unsent.toSend();
       if (!Object.keys(changes).length) { say('Draft saved', 'ok'); return; }
       const answer = await post('/api/draft-picks', { changes, race_slug: race.slug }, { keepalive });
+      notBefore(answer.saved_at);
       unsent.arrived(changes);
       const newestPicks = only(answer.picks, ids);
       if (answer.draft) remember('/api/draft-picks', { season: race.season, race_slug: race.slug, ...newestPicks, saved_at: answer.saved_at });
@@ -168,8 +171,9 @@ function formView(race, answer, signal, reload, ready, waiting) {
   };
   const send = () => {
     clearTimeout(timer);
+    if (submitting) return; // follows when the submission is answered
     say('Saving draft');
-    timer = setTimeout(saveDraft, 300); // several quick choices make one request
+    timer = setTimeout(() => saveDraft(), 300); // several quick choices make one request
   };
   const choose = (id, name) => {
     unsent.set(id, name);
@@ -217,25 +221,33 @@ function formView(race, answer, signal, reload, ready, waiting) {
     await busy(submit, async () => {
       try {
         // Picks can still be changed while the request is on its way. Only what was sent is submitted.
+        submit.textContent = 'Submitting';
+        submitting = true;
+        await saving;
         const sending = { ...picks };
         const included = unsent.toSend();
-        submit.textContent = 'Submitting';
-        await post('/predict', { ...sending, race_slug: race.slug });
+        const { submitted_at: at } = await post('/predict', { ...sending, race_slug: race.slug });
+        notBefore(at);
         sent = sending;
         unsent.arrived(included);
-        remember('/api/my-prediction', { ...sending, season: race.season, race_slug: race.slug, submitted_at: new Date().toISOString() });
+        remember('/api/my-prediction', { ...sending, season: race.season, race_slug: race.slug, submitted_at: at });
         if (same(sending, picks, ids)) {
           say(`Submitted ${time(new Date())}`, 'ok');
           toast('Your picks are in. You can change them until the lock.', { kind: 'success' });
         } else {
+          submitting = false;
+          // Chosen after the button was pressed: newer than the submission.
+          ids.filter(id => picks[id] !== sending[id]).forEach(id => unsent.set(id, picks[id]));
           send(); draw();
           toast('Your picks are in, without the change you just made. Submit again to include it.', { kind: 'error' });
         }
       } catch (error) {
         toast(error.message, { kind: 'error' });
         say('Not submitted', 'warn');
-        if (error.status === 403 || error.code === 'RACE_CHANGED') reload();
+        submitting = false;
+        if (error.status === 403 || error.code === 'RACE_CHANGED') reload(); else if (unsent.any()) send();
       }
+      submitting = false;
     });
     draw();
   } } }, groups, h('div', { class: 'submit-bar' }, h('div', { class: 'submit-info' }, h('div', {}, progressText, ' ', status), progress), submit));

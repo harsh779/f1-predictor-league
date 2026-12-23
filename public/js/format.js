@@ -3,8 +3,15 @@ const valid = value => {
   return date && !Number.isNaN(date.getTime()) ? date : null;
 };
 // The countdown follows the server's clock, because the server decides the lock.
-let offset = 0;
-export function setServerTime(value) { const d = valid(value); if (d) offset = d.getTime() - Date.now(); }
+let offset = 0; let known = false;
+export function setServerTime(value) { const d = valid(value); if (d) { offset = d.getTime() - Date.now(); known = true; } }
+/**
+ * An answer was written at `value`, so it is at least that late now. The first estimate is late by the time its answer
+ * travelled, and a choice made right after a submission must not look older than it.
+ */
+export function notBefore(value) { const d = valid(value); if (d) offset = Math.max(offset, d.getTime() - Date.now()); }
+/** Without the server's clock the moment of a choice means nothing to the server. */
+export const clockKnown = () => known;
 export const now = () => Date.now() + offset;
 /** A moment of this device's clock on the server's clock. */
 export const serverTime = at => at + offset;
