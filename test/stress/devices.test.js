@@ -49,10 +49,10 @@ test('two devices and a bad line: the last choice counts', { timeout: 60_000 }, 
         let travelling = null; const stuck = [];
         const deliver = async () => { if (!travelling) return; const { device, body, sent } = travelling; travelling = null; const { status, text } = await app.call('POST', '/predict', { as: ann, body }); assert.equal(status, 200, text); at(device).arrived(sent); story.push(`${device.name}'s submission arrives`); };
         for (let step = 0; step < 30; step += 1) {
-            tick(); if (roll() < 0.3) await deliver(); const device = any(devices); const kind = roll();
+            tick(); if (roll() < 0.12) await deliver(); const device = any(devices); const kind = roll();
             if (!device.view || kind < 0.2) { device.online = false; await open(device, roll() < 0.7); continue; }
             if (kind < 0.3) { device.view = null; story.push(`${device.name} closes`); continue; }
-            if (kind < 0.38 && device.online) { // sends everything it shows
+            if (kind < 0.5 && device.online) { // sends everything it shows
                 const sent = at(device).toSend(); const shown = { ...device.view }; const drivers = ['p1', 'p2', 'p3', 'p10', 'p11', 'p21', 'p22'].map(name => ({ ...PICKS, ...shown })[name]);
                 if (fields.some(name => !shown[name]) || new Set(drivers).size < drivers.length) continue; // the form or the server would refuse
                 if (travelling) stuck.push(travelling); // arrives after the newer one
@@ -75,5 +75,5 @@ test('two devices and a bad line: the last choice counts', { timeout: 60_000 }, 
         for (const device of devices) { assert.deepEqual(Object.fromEntries(fields.map(field => [field, device.view[field] || ''])), truth, `${device.name}, seed ${seed}`); assert.equal(at(device).any(), false); }
         await stop();
     }
-    assert.ok(conflicts > 50 && lost > 100 && submits > 10 && late > 5 && overtaken > 3, `${overtaken} ${conflicts} ${lost} ${submits} ${late}`);
+    assert.ok(conflicts > 50 && lost > 100 && submits > 10 && late > 5 && overtaken > 3, `overtaken ${overtaken}, ${conflicts} ${lost} ${submits} ${late}`);
 });
