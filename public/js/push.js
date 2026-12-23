@@ -4,6 +4,7 @@ import { install, isInstalled, isApple } from './pwa.js';
 import { busy, card } from './ui.js';
 import { toast } from './toast.js';
 
+const TOLD = 'league:notifications-told';
 const DISMISSED = 'league:notifications-dismissed';
 const capable = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const toBytes = key => Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(key.length / 4) * 4, '=')), c => c.charCodeAt(0));
@@ -40,10 +41,13 @@ export async function disablePush() {
   await subscription.unsubscribe();
 }
 
-/** Browsers can change the address of a device, so it is sent again at every start. */
+/** Browsers can change the address of a device, so it is sent again once a day. */
 export async function syncPush() {
   const subscription = capable() && Notification.permission === 'granted' && await current();
-  if (subscription) await post('/api/push/subscribe', { subscription: subscription.toJSON() });
+  const today = `${subscription?.endpoint} ${new Date().toDateString()}`;
+  if (!subscription || localStorage.getItem(TOLD) === today) return;
+  await post('/api/push/subscribe', { subscription: subscription.toJSON() });
+  localStorage.setItem(TOLD, today);
 }
 
 const button = (label, run, kind = 'secondary') => h('button', { class: `btn btn-${kind}`, type: 'button', on: { click: e => busy(e.currentTarget, async () => {

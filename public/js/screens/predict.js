@@ -137,7 +137,8 @@ function formView(race, answer, signal, reload, ready, waiting) {
     if (waiting) { draw(); return; }
     localStorage.setItem(localKey, JSON.stringify(picks));
     clearTimeout(timer);
-    timer = setTimeout(saveDraft, 700);
+    say('Saving draft');
+    timer = setTimeout(saveDraft, 300); // several quick choices make one request
     draw();
   };
 
@@ -181,6 +182,7 @@ function formView(race, answer, signal, reload, ready, waiting) {
       try {
         // Picks can still be changed while the request is on its way. Only what was sent is submitted.
         const sending = { ...picks };
+        submit.textContent = 'Submitting';
         await post('/predict', { ...sending, race_slug: race.slug });
         sent = sending;
         remember('/api/my-prediction', { ...sending, season: race.season, race_slug: race.slug, submitted_at: new Date().toISOString() });

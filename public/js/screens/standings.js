@@ -1,6 +1,6 @@
 import { h, icon, svg } from '../dom.js';
 import { getSaved } from '../api.js';
-import { safeColor, state, teamByName } from '../state.js';
+import { leaderboardPath, progressPath, safeColor, state, teamByName } from '../state.js';
 import { plural, properName, shortRace, signed } from '../format.js';
 import { band, busy, emptyState, load, movement, pageHead, segments, teamBar } from '../ui.js';
 import { latestRound, seasonStory } from '../progress.js';
@@ -33,7 +33,7 @@ export default {
     load(body, signal, async ask => {
       // The chart, the arrows and the result card are extras: the table never waits for a problem with them.
       const extra = path => getSaved(path, ask).catch(error => { if (ask.saved) throw error; return null; });
-      const [rows, progress, races] = await Promise.all([getSaved(`/api/season-leaderboard?season=${season}`, ask), extra(`/api/season-progress?season=${season}`), season === state.config.season ? extra('/api/calendar') : null]);
+      const [rows, progress, races] = await Promise.all([getSaved(leaderboardPath(season), ask), extra(progressPath(season)), season === state.config.season ? extra('/api/calendar') : null]);
       return { rows, progress, races };
     }, data => league(data, season, signal), { rows: 10, instant: true });
   }

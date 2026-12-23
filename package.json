@@ -25,6 +25,7 @@
     "express-rate-limit": "^8.6.2",
     "f1-live-api": "https://github.com/harsh779/f1-live-api/archive/8c6b2d243027c4cf6c8a9a1d60d8793a9ac8efe5.tar.gz",
     "jsonwebtoken": "^9.0.3",
+    "undici": "^8.14.1",
     "web-push": "^4.0.0"
   },
   "private": true,

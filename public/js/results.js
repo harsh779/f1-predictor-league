@@ -50,6 +50,16 @@ export function classification(data, filename) {
 
 export const fetchResult = (filename, signal, saved = false) => getSaved(`/api/live/results/${encodeURIComponent(filename)}`, { signal, saved });
 
+/** The newest session with a classification. Some are saved without one. */
+export async function lastResult(sessions, signal, saved = false) {
+  const newest = (Array.isArray(sessions) ? sessions : []).filter(s => s?.date).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  for (const session of newest.slice(0, 4)) {
+    const data = await fetchResult(session.filename, signal, saved).catch(() => null);
+    if (data?.results?.length) return { session, data };
+  }
+  return {};
+}
+
 export function openResult(session) {
   const abort = new AbortController();
   const dialog = openDialog({ title: `${session.meeting}: ${sessionName(session)}`, size: 'wide', onClose: () => abort.abort() });

@@ -1,6 +1,6 @@
 import { h, fill, icon } from './dom.js';
 import { events, getSaved, readSaved, ApiError, forgetSaved, forgetStale } from './api.js';
-import { state, nextRace } from './state.js';
+import { leaderboardPath, progressPath, state, nextRace } from './state.js';
 import { dateTime } from './format.js';
 import { closeAllDialogs } from './dialog.js';
 import { errorState } from './ui.js';
@@ -21,6 +21,7 @@ import admin from './screens/admin.js';
 import join, { joinWith } from './screens/join.js';
 import { toast } from './toast.js';
 import { startTheme } from './theme.js';
+import { lastResult } from './results.js';
 
 const screens = { home, predict, picks, live, standings, calendar, grid, rules, history, more, admin, join };
 const LEAGUE_ONLY = ['predict', 'picks', 'history'];
@@ -57,10 +58,10 @@ function show(signedIn) {
   document.getElementById('tabbar').hidden = !signedIn;
 }
 
+let settling;
 function route({ keepPosition = false } = {}) {
   if (!state.me) return;
   forgetStale();
-  const position = window.scrollY;
   const [id, ...params] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   const name = !screens[id] || (id === 'admin' && !state.me.isAdmin) ? 'home' : LEAGUE_ONLY.includes(id) && !state.me.member ? 'join' : id;
   const screen = screens[name];
@@ -68,12 +69,15 @@ function route({ keepPosition = false } = {}) {
   leave = new AbortController();
   closeAllDialogs();
   const root = h('div', { class: ['screen', `screen-${name}`] });
+  // Drawn again in place: the page keeps its height meanwhile, so what somebody is reading does not move.
+  clearTimeout(settling);
+  main.style.minHeight = keepPosition ? `${main.offsetHeight}px` : '';
+  if (keepPosition) settling = setTimeout(() => { main.style.minHeight = ''; }, 3000);
   fill(main, root);
   markNav(name);
   document.title = `${screen.title} | F1 ${state.config.season} Strategy League`;
-  window.scrollTo(0, 0);
+  if (!keepPosition) window.scrollTo(0, 0);
   screen.render(root, { signal: leave.signal, params: params.map(decodeURIComponent) });
-  if (keepPosition) setTimeout(() => window.scrollTo(0, position), 600);
 }
 
 function signedOut() {
@@ -94,7 +98,9 @@ events.addEventListener('connection', ({ detail }) => {
   banner.hidden = detail.ok;
   banner.textContent = detail.ok ? '' : `${navigator.onLine ? 'The server did not answer.' : 'You are offline.'} Showing information from ${dateTime(detail.since)}.`;
 });
-window.addEventListener('online', () => route());
+window.addEventListener('online', () => route({ keepPosition: true }));
+// Without a listener an iPhone does not show that a button is pressed.
+document.addEventListener('touchstart', () => {}, { passive: true });
 // An app that was in the background may show an old race or lock time.
 let hiddenAt = null;
 document.addEventListener('visibilitychange', () => {
@@ -103,11 +109,23 @@ document.addEventListener('visibilitychange', () => {
   hiddenAt = null;
 });
 // An installed app can stay open for weeks, so it also asks for a new version and the current entry list.
-async function resume() {
+function resume() {
+  if (!document.querySelector('dialog[open]')) route({ keepPosition: true });
+  checkAccount();
+}
+
+/** Asks for the entry list, a new version and the membership. What is on the screen is only drawn again when they changed. */
+async function checkAccount() {
+  const matters = () => JSON.stringify([{ ...state.config, version: null }, state.me]);
+  const before = matters();
   try {
-    await readConfig();
+    const [, me] = await Promise.all([readConfig(), getSaved('/api/me')]);
+    if (!state.me) return; // signed out meanwhile
+    state.me = me;
+    if (matters() === before) return;
+    frame();
+    if (!document.querySelector('dialog[open]')) route({ keepPosition: true });
   } catch { /* The screens report a connection problem themselves. */ }
-  if (state.me && !document.querySelector('dialog[open]')) route({ keepPosition: true });
 }
 window.addEventListener('hashchange', () => { route(); main.focus({ preventScroll: true }); });
 
@@ -117,7 +135,7 @@ async function readConfig() {
 }
 
 async function start() {
-  if (await startFromSaved()) return;
+  if (startFromSaved()) return;
   // Asked together. Without a configuration nothing can be drawn, not even the login screen.
   const me = getSaved('/api/me');
   me.catch(() => {});
@@ -145,6 +163,20 @@ function open() {
   route();
   nextRace().catch(() => {}); // the colours of the race, also on screens that do not ask for it
   syncPush().catch(() => {});
+  setTimeout(getReady, 1500);
+}
+
+/** Fetches what the other tabs show and this device never had, one after the other, so that the first visit does not wait either. */
+async function getReady() {
+  if (navigator.connection?.saveData) return;
+  const { member, playing } = state.me || {};
+  const paths = ['/api/calendar', '/api/live/results', ...(member ? [leaderboardPath(), progressPath(), '/api/seasons'] : []), ...(playing ? ['/api/season-picks'] : [])];
+  for (const path of paths) {
+    if (!state.me) return;
+    if (!readSaved(path)) await getSaved(path).catch(() => {});
+  }
+  const sessions = readSaved('/api/live/results')?.data;
+  if (state.me && !(await lastResult(sessions, undefined, true)).data) await lastResult(sessions);
 }
 
 /** The parts around the screens. */
@@ -158,19 +190,12 @@ function frame() {
  * Somebody who used the app before sees it at once. The server is asked at the same time, and what
  * changed is drawn again. Who is not signed in any more gets the login screen (the signed-out event).
  */
-async function startFromSaved() {
+function startFromSaved() {
   const [config, me] = ['/api/config', '/api/me'].map(path => readSaved(path)?.data);
   if (!config || !me || loginError || invited()) return false;
   Object.assign(state, { config, me });
   open();
-  const before = JSON.stringify([config, me]);
-  try {
-    const [, fresh] = await Promise.all([readConfig(), getSaved('/api/me')]);
-    if (!state.me || JSON.stringify([state.config, fresh]) === before) return true;
-    state.me = fresh;
-    frame();
-    if (!document.querySelector('dialog[open]')) route({ keepPosition: true });
-  } catch { /* The screens report a connection problem themselves. */ }
+  checkAccount();
   return true;
 }
 const invited = () => { try { return Boolean(sessionStorage.getItem('invite')); } catch { return false; } };

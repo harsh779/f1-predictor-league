@@ -155,8 +155,14 @@ source would have discarded all of that for no benefit.
 
 ## 2026-12-23: Fewer trips to the database
 
-**`db.cached` remembers reads until this process writes anything, then forgets all of them** (`src/db.js`). Requests that ask the database took about 270 ms from India, requests that do not about 100 ms. Every request of a signed-in person made two trips or more. It works because one process does all the writing. It is used only for what is shown; locks, scoring, submitting and jobs ask the database itself. Rejected: remembering single tables with their own rules, because one forgotten rule would show old picks. Rejected: a local copy of the whole database, because the free disk is empty after every restart.
+**`db.cached` remembers reads until this process writes to a table the question names** (`src/db.js`). The tables are read from the statements themselves; a statement that is not understood forgets everything. Requests that ask the database took about 270 ms from India, requests that do not about 100 ms. Every request of a signed-in person made two trips or more. It works because one process does all the writing. It is used only for what is shown; locks, scoring, submitting and jobs ask the database itself. Rejected: rules written by hand for each table, because one forgotten rule would show old picks. Rejected: a local copy of the whole database, because the free disk is empty after every restart.
 
 After changing data by hand, for example with `scripts/restore-backup.js`, restart the service.
 
 **The font is part of the app.** Before, the first text waited for Google's servers, which also learned about every visit.
+
+**The database connection stays open** (`steadyConnection` in `src/db.js`, used every 25 seconds by `server.js`). Node closes a connection after four quiet seconds. In a small league nearly everybody comes after four quiet seconds: measured on the live app, a request took 250 ms on an open connection and 580 ms after a pause.
+
+## 2026-12-23: Speed limits as tests
+
+`test/web/browser.test.js`, "speed limits": opening asks for everything once and writes nothing, other tabs are there without waiting on the first visit, nothing on the page moves by itself, and coming back keeps the place. `test/server/platform.test.js` counts trips to the database: none to open the app again, one to save or submit. They count instead of measuring time where possible, so a slow test machine does not matter.

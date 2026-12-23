@@ -1,6 +1,6 @@
 import { h } from '../dom.js';
 import { getSaved } from '../api.js';
-import { askForPicks, myPicks, nextRace, state } from '../state.js';
+import { askForPicks, leaderboardPath, myPicks, nextRace, progressPath, state } from '../state.js';
 import { dateRange, dateTime, plural, properName, sessionList, shortDate, shortRace, signed, zone } from '../format.js';
 import { band, card, countdownView, emptyState, linkButton, load, movement, shared } from '../ui.js';
 import { seasonStory } from '../progress.js';
@@ -20,9 +20,9 @@ export default {
 
     if (state.me.playing) pushOffer().then(offer => { if (offer && !signal.aborted) hero.after(offer); }, () => {});
 
-    const [freshRace, freshLeaders] = [shared(() => nextRace(signal)), shared(() => getSaved('/api/season-leaderboard', { signal }))];
+    const [freshRace, freshLeaders] = [shared(() => nextRace(signal)), shared(() => getSaved(leaderboardPath(), { signal }))];
     const race = ask => (ask.saved ? nextRace(signal, ask) : freshRace());
-    const leaders = ask => (ask.saved ? getSaved('/api/season-leaderboard', ask) : freshLeaders());
+    const leaders = ask => (ask.saved ? getSaved(leaderboardPath(), ask) : freshLeaders());
     const complete = r => r.status === 'season_complete';
 
     load(hero, signal, async ask => {
@@ -48,7 +48,7 @@ export default {
     load(weekend, signal, race, schedule, { rows: 5, instant: true });
     load(news, signal, ask => getSaved('/api/paddock-news', ask), newsList, { instant: true });
     if (state.me.member) load(board, signal, async ask => {
-      const [rows, progress] = await Promise.all([leaders(ask), getSaved('/api/season-progress', ask).catch(() => null)]);
+      const [rows, progress] = await Promise.all([leaders(ask), getSaved(progressPath(), ask).catch(() => null)]);
       return { rows, story: seasonStory(progress, rows) };
     }, leaderList, { rows: 5, instant: true });
   }

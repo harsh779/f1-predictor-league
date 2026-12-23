@@ -39,7 +39,7 @@ const result = () => ({ meta: { meeting: 'Japanese Grand Prix', session_name: 'R
   results: drivers.map((d, i) => ({ position: i + 1, driver_number: String(d.num), gap_to_leader: i ? `+${(i * 3.217).toFixed(3)}` : null, best_lap_time: `1:3${i % 10}.${100 + i}`, laps_completed: i > 19 ? 31 : 53, retired: i > 19, stints: [{ compound: 'MEDIUM' }, { compound: 'HARD' }] })) });
 
 function createMock() {
-  const s = { scenario: 'open', isAdmin: true, member: true, playing: true, newcomer: false, invites: [{ id: 2, code: 'BOXBOX22', places: 5, used: 2, people: 'Asha Rao, Ben Carter', link: 'http://localhost/?invite=BOXBOX22' }, { id: 1, code: 'GRIDGRID', places: 1, used: 1, people: 'Chen Li', link: 'http://localhost/?invite=GRIDGRID' }], country: null, boards: 0, hang: 0, silent: null, overtake: false, flag: 'AllClear', nextMs: 500, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [], failPost: null, delayPost: 0, serverAhead: 0, slug: null };
+  const s = { scenario: 'open', isAdmin: true, member: true, playing: true, newcomer: false, invites: [{ id: 2, code: 'BOXBOX22', places: 5, used: 2, people: 'Asha Rao, Ben Carter', link: 'http://localhost/?invite=BOXBOX22' }, { id: 1, code: 'GRIDGRID', places: 1, used: 1, people: 'Chen Li', link: 'http://localhost/?invite=GRIDGRID' }], country: null, slow: 0, boards: 0, hang: 0, silent: null, overtake: false, flag: 'AllClear', nextMs: 500, signedIn: true, version: '9.9.0', fail: null, forecast: false, closed: false, predictions: null, draft: null, seasonPicks: {}, streams: 0, posts: [], failPost: null, delayPost: 0, serverAhead: 0, slug: null };
   const lockIn = () => (s.scenario === 'open' ? 30 : -2);
   const nextRace = () => {
     const status = { open: 'open', locked: 'locked', live: 'locked', complete: 'season_complete' }[s.scenario];
@@ -109,6 +109,7 @@ function createMock() {
       if (s.fail && p.startsWith(s.fail)) return json(res, 500, { error: 'server_error', message: 'The server had a problem. Please try again.', code: 'SERVER' });
       if (!s.signedIn && !['/api/config', '/api/next-race', '/api/invite/check'].includes(p)) return json(res, 401, { error: 'unauthorized', message: 'Please sign in.', code: 'AUTH_REQUIRED' });
       if (p === '/api/live/board' && s.hang > 0) { s.hang -= 1; return undefined; } // the request is lost
+      if (s.slow) await new Promise(resolve => setTimeout(resolve, s.slow));
       if (req.method === 'POST' && s.delayPost) await new Promise(resolve => setTimeout(resolve, s.delayPost));
       if (!s.member && /^\/(predict|api\/(season-|players|seasons|predictions|my-pred|draft|push))/.test(p)) return json(res, 403, { message: 'This part is for the league.', code: 'MEMBERS_ONLY' });
       if (p === '/api/invite/check' && !/^BOXBOX22$/i.test(data.code)) return json(res, 403, { message: 'That invitation code does not work.', code: 'INVITE_WRONG' });

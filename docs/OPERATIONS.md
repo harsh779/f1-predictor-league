@@ -132,3 +132,5 @@ are kept. Admin can also download a full copy. Restore into an **empty** databas
 ```bash
 TURSO_DATABASE_URL=... TURSO_AUTH_TOKEN=... node scripts/restore-backup.js backup.json
 ```
+
+Then restart the service on Render. It remembers what it read, and does not notice changes made by hand.
