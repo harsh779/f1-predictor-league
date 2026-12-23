@@ -1,7 +1,7 @@
 import { h, fill, icon } from '../dom.js';
 import { getWithAge, post, readSaved, remember } from '../api.js';
 import { askForPicks, driverByName, membershipChanged, myPicks, nextRace, state, teamByName } from '../state.js';
-import { clockKnown, dateTime, notBefore, shortRace, time } from '../format.js';
+import { clockKnown, dateTime, notBefore, serverTime, shortRace, time } from '../format.js';
 import { countdownView, emptyState, linkButton, load, pageHead, segments, teamBar, busy } from '../ui.js';
 import { openPicker } from '../picker.js';
 import { unsentChanges } from '../unsent.js';
@@ -132,7 +132,7 @@ function formView(race, answer, signal, reload, ready, waiting) {
   const unsent = unsentChanges(`league:unsent:${state.me.id}:${race.season}:${race.slug}`);
   /** The newest work the server knows, with the changes of this device on top. */
   const newest = ({ submitted, draft }) => {
-    const newerDraft = draft?.saved_at && (!submitted?.submitted_at || draft.saved_at > submitted.submitted_at) && (!submitted || submitted.submitted_at);
+    const newerDraft = draft?.saved_at && (!submitted?.submitted_at || draft.saved_at >= submitted.submitted_at) && (!submitted || submitted.submitted_at);
     return only(unsent.over(only((newerDraft ? draft : null) || submitted || draft, ids)), ids);
   };
   const picks = newest(answer);
@@ -146,10 +146,12 @@ function formView(race, answer, signal, reload, ready, waiting) {
   const submit = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Submit picks');
   const say = (text, kind = '') => { status.textContent = text; status.className = `save-state ${kind}`; };
 
-  let submitting = false;
-  let saving = Promise.resolve(); // drafts and submissions go one after the other, so that none overtakes
-  const saveDraft = keepalive => { clearTimeout(timer); timer = null; saving = saving.then(() => sendDraft(keepalive)); };
-  const sendDraft = async keepalive => {
+  // Requests do not wait for each other: a slow draft must never hold a submission until after the lock. The server
+  // puts them in order by the moments they carry. Here only the answer to the newest request may change the screen.
+  let turn = 0;
+  const saveDraft = async keepalive => {
+    clearTimeout(timer); timer = null;
+    const mine = ++turn;
     say('Saving draft');
     try {
       const changes = unsent.toSend();
@@ -157,6 +159,7 @@ function formView(race, answer, signal, reload, ready, waiting) {
       const answer = await post('/api/draft-picks', { changes, race_slug: race.slug }, { keepalive });
       notBefore(answer.saved_at);
       unsent.arrived(changes);
+      if (mine !== turn) return;
       const newestPicks = only(answer.picks, ids);
       if (answer.draft) remember('/api/draft-picks', { season: race.season, race_slug: race.slug, ...newestPicks, saved_at: answer.saved_at });
       // Another device may have changed other picks meanwhile.
@@ -166,12 +169,11 @@ function formView(race, answer, signal, reload, ready, waiting) {
       say(`Draft saved ${time(new Date())}`, 'ok');
     } catch (error) {
       if (error.status === 403 || error.code === 'RACE_CHANGED') return signal.aborted ? undefined : reload();
-      say(error.offline ? 'Saved on this device. It will sync when you are back online.' : 'Saved on this device only', 'warn');
+      if (mine === turn) say(error.offline ? 'Saved on this device. It will sync when you are back online.' : 'Saved on this device only', 'warn');
     }
   };
   const send = () => {
     clearTimeout(timer);
-    if (submitting) return; // follows when the submission is answered
     say('Saving draft');
     timer = setTimeout(() => saveDraft(), 300); // several quick choices make one request
   };
@@ -220,34 +222,32 @@ function formView(race, answer, signal, reload, ready, waiting) {
     clearTimeout(timer); timer = null;
     await busy(submit, async () => {
       try {
-        // Picks can still be changed while the request is on its way. Only what was sent is submitted.
+        // Exactly what is on the screen now. Picks can still be changed while the request is on its way.
         submit.textContent = 'Submitting';
-        submitting = true;
-        await saving;
+        turn += 1;
         const sending = { ...picks };
         const included = unsent.toSend();
-        const { submitted_at: at } = await post('/predict', { ...sending, race_slug: race.slug });
-        notBefore(at);
+        const answer = await post('/predict', { ...sending, race_slug: race.slug, chosen_at: serverTime(Date.now()) });
+        turn += 1;
+        notBefore(answer.submitted_at);
         sent = sending;
         unsent.arrived(included);
-        remember('/api/my-prediction', { ...sending, season: race.season, race_slug: race.slug, submitted_at: at });
+        remember('/api/my-prediction', { ...sending, season: race.season, race_slug: race.slug, submitted_at: answer.submitted_at });
+        Object.assign(picks, only(unsent.over(only(answer.picks, ids)), ids));
         if (same(sending, picks, ids)) {
           say(`Submitted ${time(new Date())}`, 'ok');
           toast('Your picks are in. You can change them until the lock.', { kind: 'success' });
         } else {
-          submitting = false;
-          // Chosen after the button was pressed: newer than the submission.
-          ids.filter(id => picks[id] !== sending[id]).forEach(id => unsent.set(id, picks[id]));
-          send(); draw();
-          toast('Your picks are in, without the change you just made. Submit again to include it.', { kind: 'error' });
+          // Chosen after the button was pressed, here or on another device. It is a draft now.
+          if (unsent.any()) send(); else say(`Draft saved ${time(new Date())}`, 'ok');
+          draw();
+          toast('Your picks are in, without the change made after you pressed Submit. Submit again to include it.', { kind: 'error' });
         }
       } catch (error) {
         toast(error.message, { kind: 'error' });
         say('Not submitted', 'warn');
-        submitting = false;
         if (error.status === 403 || error.code === 'RACE_CHANGED') reload(); else if (unsent.any()) send();
       }
-      submitting = false;
     });
     draw();
   } } }, groups, h('div', { class: 'submit-bar' }, h('div', { class: 'submit-info' }, h('div', {}, progressText, ' ', status), progress), submit));

@@ -35,3 +35,26 @@ test('single changes go over the newest picks, also when an administrator import
     const draft = (await app.get('/api/draft-picks', { as: ann })).json; assert.deepEqual([draft.p1, draft.p2], ['Lewis Hamilton', 'Carlos Sainz']);
     for (const changes of [[], 'x', { p1: 5 }, { p1: { value: {} } }, { nonsense: { value: 'x' } }, { __proto__: { value: 'x' } }]) assert.ok((await change(changes)).status < 500);
 });
+
+test('a submission counts from the moment it was pressed, whichever request arrives first', async t => {
+    const app = await startApp(); t.after(app.stop);
+    const ann = await app.addPlayer('Ann'); await app.post('/api/play', {}, { as: ann });
+    const change = changes => app.post('/api/draft-picks', { race_slug: 'race-1', changes }, { as: ann });
+    const submit = chosen => app.post('/predict', { ...PICKS, race_slug: 'race-1', chosen_at: chosen }, { as: ann });
+    const draft = async () => (await app.get('/api/draft-picks', { as: ann })).json;
+    const pressed = app.world.now; app.world.now += 5000;
+    await change({ p1: { value: 'Lance Stroll', at: pressed + 1000 }, p2: { value: 'Pierre Gasly', at: pressed - 1000 } });
+    const { json } = await submit(pressed);
+    assert.deepEqual([json.picks.p1, json.picks.p2], ['Lance Stroll', PICKS.p2]);
+    assert.equal((await app.get('/api/my-prediction', { as: ann })).json.p1, PICKS.p1);
+    assert.deepEqual([(await draft()).p1, (await draft()).p2], ['Lance Stroll', PICKS.p2]);
+    assert.ok((await draft()).saved_at >= json.submitted_at);
+    // The other order: the submission is there, then an older and a newer change arrive.
+    await submit(pressed + 2000); assert.ok(!(await draft())?.p1, 'nothing newer is left');
+    await change({ p1: { value: 'Lance Stroll', at: pressed + 1500 } }); assert.ok(!(await draft())?.p1);
+    await change({ p1: { value: 'Lance Stroll', at: pressed + 2500 } }); assert.equal((await draft()).p1, 'Lance Stroll');
+    // A cleared pick is a choice as well, and nonsense counts as now.
+    await change({ p1: { value: null, at: pressed + 3000 } }); assert.ok(!(await submit(pressed + 2600)).json.picks.p1);
+    for (const chosen of ['x', null, {}, -1e300, 1e300]) assert.ok((await submit(chosen)).status < 500, String(chosen));
+    await submit(undefined); assert.ok(!(await draft())?.p1);
+});

@@ -103,9 +103,14 @@ function createMock() {
     '/api/admin/races': () => races.map((r, i) => ({ round: i + 1, slug: r[0].toLowerCase(), name: `${r[0]} Grand Prix`, status: adminStatus[i] || 'open', detail: i === 1 ? 'No picks were submitted.' : i === 2 ? 'The race classification is incomplete.' : null, picks: i === 1 ? 0 : i < 4 ? 9 : 0 }))
   };
   const post = {
-    '/predict': data => { s.predictions = { ...data, submitted_at: iso(s.serverAhead) }; s.draft = null; return { success: true, submitted_at: s.predictions.submitted_at }; }, '/api/draft-picks': data => {
+    '/predict': ({ chosen_at: chosen = Date.now() + s.serverAhead * 3600e3, ...data }) => {
+      const newer = Object.fromEntries(Object.entries(s.draft?.times || {}).filter(([id, at]) => at > chosen && s.draft[id] !== data[id]));
+      s.predictions = { ...data, submitted_at: iso(s.serverAhead) }; s.chosen = chosen;
+      s.draft = Object.keys(newer).length ? { ...data, ...Object.fromEntries(Object.keys(newer).map(id => [id, s.draft[id]])), times: newer, saved_at: s.predictions.submitted_at } : null;
+      return { success: true, submitted_at: s.predictions.submitted_at, picks: s.draft || data };
+    }, '/api/draft-picks': data => {
       const newer = s.draft && (!s.predictions?.submitted_at || !s.draft.saved_at || s.draft.saved_at >= s.predictions.submitted_at) ? s.draft : null;
-      const next = applyChanges({ values: { ...(newer || s.predictions), submitted_at: undefined }, times: newer?.times, floor: Date.parse(s.predictions?.submitted_at || 0), now: Date.now() + s.serverAhead * 3600e3, changes: data.changes });
+      const next = applyChanges({ values: { ...(newer || s.predictions), submitted_at: undefined }, times: newer?.times, floor: s.chosen || Date.parse(s.predictions?.submitted_at || 0), now: Date.now() + s.serverAhead * 3600e3, changes: data.changes });
       s.draft = { ...next.values, times: next.times, saved_at: iso(0) }; return { success: true, saved_at: s.draft.saved_at, picks: s.draft, draft: true };
     },
     '/api/season-picks': data => { const next = applyChanges({ values: { season_driver: s.seasonPicks.season_driver, season_constructor: s.seasonPicks.season_constructor }, times: s.seasonPicks.times, now: Date.now() + s.serverAhead * 3600e3, changes: data.changes }); s.seasonPicks = { ...next.values, times: next.times }; return { success: true, ...s.seasonPicks }; }, '/auth/logout': () => { s.signedIn = false; },

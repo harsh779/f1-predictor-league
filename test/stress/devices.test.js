@@ -16,7 +16,7 @@ const storage = () => { const kept = new Map(); return { getItem: key => kept.ge
 test('two devices and a bad line: the last choice counts', { timeout: 60_000 }, async t => {
     const { unsentChanges } = await load('unsent.js'); const { setServerTime } = await load('format.js');
     const real = Date.now; t.after(() => { Date.now = real; delete globalThis.localStorage; });
-    let conflicts = 0; let lost = 0; let submits = 0;
+    let conflicts = 0; let lost = 0; let submits = 0; let late = 0;
     for (let seed = 1; seed <= Number(process.env.STORIES || 80); seed += 1) {
         const roll = dice(seed); const any = list => list[Math.floor(roll() * list.length)];
         const app = await startApp(); let open_ = true; const stop = async () => { if (open_) { open_ = false; await app.stop(); } }; t.after(stop); app.world.now -= 3 * 24 * HOUR;
@@ -29,7 +29,7 @@ test('two devices and a bad line: the last choice counts', { timeout: 60_000 }, 
         const devices = ['phone', 'laptop'].map(name => ({ name, storage: storage(), view: null, copy: {} }));
         const at = device => { globalThis.localStorage = device.storage; return unsentChanges('league:unsent:test'); };
         const tick = () => { app.world.now += 1500 + Math.floor(roll() * 4000); };
-        const server = async () => { const [mine, draft] = [(await app.get('/api/my-prediction', { as: ann })).json, (await app.get('/api/draft-picks', { as: ann })).json]; const base = draft && (!mine || draft.saved_at > mine.submitted_at) ? draft : mine || draft || {}; return { values: Object.fromEntries(fields.map(field => [field, base[field] || ''])), at: base.saved_at || base.submitted_at }; };
+        const server = async () => { const [mine, draft] = [(await app.get('/api/my-prediction', { as: ann })).json, (await app.get('/api/draft-picks', { as: ann })).json]; const base = draft && (!mine || draft.saved_at >= mine.submitted_at) ? draft : mine || draft || {}; return { values: Object.fromEntries(fields.map(field => [field, base[field] || ''])), at: base.saved_at || base.submitted_at }; };
         const post = async (device, values, fate) => {
             story.push(`${device.name} sends ${JSON.stringify(values)} ${fate}`);
             if (fate === 'lost') { lost += 1; return null; }
@@ -45,14 +45,21 @@ test('two devices and a bad line: the last choice counts', { timeout: 60_000 }, 
             const { values } = await server(); device.copy = values; device.view = at(device).over(values); device.online = true;
             if (at(device).any()) await flush(device, 'fine');
         };
+        // A submission can travel for a long time. It counts from the moment it was pressed.
+        let travelling = null;
+        const deliver = async () => { if (!travelling) return; const { device, body, sent } = travelling; travelling = null; const { status, text } = await app.call('POST', '/predict', { as: ann, body }); assert.equal(status, 200, text); at(device).arrived(sent); story.push(`${device.name}'s submission arrives`); };
         for (let step = 0; step < 30; step += 1) {
-            tick(); const device = any(devices); const kind = roll();
+            tick(); if (roll() < 0.3) await deliver(); const device = any(devices); const kind = roll();
             if (!device.view || kind < 0.2) { device.online = false; await open(device, roll() < 0.7); continue; }
             if (kind < 0.3) { device.view = null; story.push(`${device.name} closes`); continue; }
             if (kind < 0.38 && device.online) { // sends everything it shows
-                const sent = at(device).toSend(); const shown = { ...device.view }; const { status } = await app.call('POST', '/predict', { as: ann, body: { ...PICKS, ...shown, race_slug: 'race-1' } });
-                if (status !== 200) continue; // the same driver twice, or one missing
-                submits += 1; Object.assign(truth, Object.fromEntries(fields.map(name => [name, shown[name]]))); at(device).arrived(sent); device.copy = shown; story.push(`${device.name} submits ${JSON.stringify(shown)}`); continue;
+                await deliver();
+                const sent = at(device).toSend(); const shown = { ...device.view }; const drivers = ['p1', 'p2', 'p3', 'p10', 'p11', 'p21', 'p22'].map(name => ({ ...PICKS, ...shown })[name]);
+                if (fields.some(name => !shown[name]) || new Set(drivers).size < drivers.length) continue; // the form or the server would refuse
+                travelling = { device, sent, body: { ...PICKS, ...shown, race_slug: 'race-1', chosen_at: app.world.now } };
+                submits += 1; Object.assign(truth, shown); story.push(`${device.name} submits ${JSON.stringify(shown)}`);
+                if (roll() < 0.5) { await deliver(); device.copy = shown; } else late += 1;
+                continue;
             }
             const field = any(fields); const value = roll() < 0.1 ? '' : any(GRID).name;
             if ((device.view[field] || '') !== truth[field]) conflicts += 1;
@@ -60,11 +67,12 @@ test('two devices and a bad line: the last choice counts', { timeout: 60_000 }, 
             tick(); if (device.online) await flush(device, any(['fine', 'fine', 'fine', 'lost', 'no answer']));
             if (roll() < 0.1 && device.online) { story.push(`${device.name} chooses again before the first answer`); const next = any(GRID).name; at(device).set(field, next); device.view[field] = next; truth[field] = next; tick(); await flush(device, any(['fine', 'lost'])); }
         }
+        await deliver();
         for (const device of [...devices, ...devices]) { tick(); await open(device, true); }
         const { values } = await server();
         assert.deepEqual(values, truth, `seed ${seed}\n${story.join('\n')}`);
         for (const device of devices) { assert.deepEqual(Object.fromEntries(fields.map(field => [field, device.view[field] || ''])), truth, `${device.name}, seed ${seed}`); assert.equal(at(device).any(), false); }
         await stop();
     }
-    assert.ok(conflicts > 50 && lost > 100 && submits > 10, `${conflicts} ${lost} ${submits}`);
+    assert.ok(conflicts > 50 && lost > 100 && submits > 10 && late > 5, `${conflicts} ${lost} ${submits} ${late}`);
 });

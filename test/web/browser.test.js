@@ -171,9 +171,12 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
       await page.locator(`.screen-${id} ${what}`).waitFor();
       assert.ok(Date.now() - started < 700, `${id} took ${Date.now() - started} ms`);
     }
+    // The answer takes far longer than a slow test computer needs to start the app: only the saved copy can be this early.
+    mock.state.slow = 6000;
     const started = Date.now();
     await page.reload(); await page.locator('.hero h1').waitFor();
-    assert.ok(Date.now() - started < 1400, `the app opened after ${Date.now() - started} ms`);
+    assert.ok(Date.now() - started < 4000, `the app opened after ${Date.now() - started} ms`);
+    mock.state.slow = 1500;
     // A draft from another device replaces the saved answer. The hero is drawn once more, with one countdown.
     mock.state.draft = { p1: 'George Russell' };
     await page.reload(); await page.getByText('1 of 15 chosen, not submitted yet.').waitFor();
@@ -410,7 +413,7 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     const page = await open('#/predict', { draft: { ...full, saved_at: new Date().toISOString() }, delayPost: 1200 });
     await page.getByRole('button', { name: 'Submit picks' }).click();
     await choose1(page, 'p1', 'Oscar Piastri');
-    await page.getByText('without the change you just made').waitFor();
+    await page.getByText('without the change made after').waitFor();
     const sent = mock.state.posts.find(item => item.path === '/predict').data;
     assert.deepEqual([sent.p1, sent.race_slug], ['George Russell', 'miami']);
     assert.equal(await page.locator('.submit-bar .btn').innerText(), 'Submit changes');

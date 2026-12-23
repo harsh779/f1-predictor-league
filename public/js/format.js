@@ -4,7 +4,13 @@ const valid = value => {
 };
 // The countdown follows the server's clock, because the server decides the lock.
 let offset = 0; let known = false;
-export function setServerTime(value) { const d = valid(value); if (d) { offset = d.getTime() - Date.now(); known = true; } }
+export function setServerTime(value) { const d = valid(value); if (!d) return;
+  // Every answer is late by its journey, so the largest offset is the best one. Were it to shrink on a slow line, a
+  // choice made after pressing Submit could look older than the submission. A big drop means the phone's clock was changed.
+  const next = d.getTime() - Date.now();
+  offset = known && next > offset - 30_000 ? Math.max(offset, next) : next;
+  known = true;
+}
 /**
  * An answer was written at `value`, so it is at least that late now. The first estimate is late by the time its answer
  * travelled, and a choice made right after a submission must not look older than it.

@@ -34,6 +34,7 @@ session that introduced the practice and back-fills that day's commits.
 
 ### Fixed
 - With two devices the last choice of every pick counts, also on a bad line. Before, an old copy on one device could replace newer picks from another. Two open devices now also learn from each other.
+- A pick changed while a submission is on its way is kept as a draft, and a slow connection for drafts never delays a submission.
 - Champion picks made on a slow line are saved, also when the screen is left at once.
 - Picks can be made with full storage, and the app opens when a browser forbids storage.
 - A damaged link opens a normal screen instead of an empty one.

@@ -21,14 +21,13 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
     }
 
     /** The statements that store one submission. Sent as one batch, so nobody waits for anybody's round trips. */
-    function pickStatements(race, playerId, picks, source) {
-        const at = timestamp();
+    function pickStatements(race, playerId, picks, source, { at = timestamp(), chosenAt = null } = {}) {
         const text = JSON.stringify(picks);
         return [
             {
-                sql: `INSERT INTO predictions (season, race_slug, player_id, round, picks, submitted_at) VALUES (?, ?, ?, ?, ?, ?)
-                      ON CONFLICT (season, race_slug, player_id) DO UPDATE SET round = excluded.round, picks = excluded.picks, submitted_at = excluded.submitted_at`,
-                args: [season, race.slug, playerId, race.round, text, at]
+                sql: `INSERT INTO predictions (season, race_slug, player_id, round, picks, submitted_at, chosen_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+                      ON CONFLICT (season, race_slug, player_id) DO UPDATE SET round = excluded.round, picks = excluded.picks, submitted_at = excluded.submitted_at, chosen_at = excluded.chosen_at`,
+                args: [season, race.slug, playerId, race.round, text, at, chosenAt]
             },
             {
                 sql: 'INSERT INTO prediction_log (season, race_slug, player_id, round, picks, source, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -76,19 +75,40 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
     }
 
     const playerTurn = inOrder();
+    /**
+     * A submission always counts as a whole. Picks chosen after the button was pressed stay as a draft over it,
+     * whether they arrived before the submission or arrive later.
+     */
+    async function storeSubmission(playerId, race, picks, tappedAt) {
+        const key = [season, race.slug, playerId];
+        const at = timestamp();
+        const chosen = Math.max(0, Math.min(Number.isFinite(tappedAt) ? tappedAt : now(), now()));
+        const text = JSON.stringify(picks);
+        const newer = "FROM json_each(drafts.changed) t WHERE t.value > ? AND json_extract(drafts.picks, '$.' || t.key) IS NOT json_extract(?, '$.' || t.key)";
+        const results = await db.batch([...pickStatements(race, playerId, picks, 'player-submit', { at, chosenAt: new Date(chosen).toISOString() }),
+            { sql: `DELETE FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ? AND (changed IS NULL OR NOT EXISTS (SELECT 1 ${newer}))`, args: [...key, chosen, text] },
+            {
+                sql: `UPDATE drafts SET saved_at = ?, changed = (SELECT json_group_object(t.key, t.value) ${newer}),
+                             picks = json_patch(?, (SELECT json_group_object(t.key, json_extract(drafts.picks, '$.' || t.key)) ${newer}))
+                      WHERE season = ? AND race_slug = ? AND player_id = ? RETURNING picks`,
+                args: [at, chosen, text, text, chosen, text, ...key]
+            }]);
+        return { submitted_at: at, picks: JSON.parse(results.at(-1).rows[0]?.picks || text) };
+    }
+
     /** Single changes from one device, over the newest picks of all devices. */
     async function changeDraft(playerId, race, changes) {
         const key = [season, race.slug, playerId];
         // Remembered rows are right here: every write goes through this process, and those of one player in order.
         const [stored, sent] = await Promise.all([
             db.cached.get('SELECT picks, saved_at, changed FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', key),
-            db.cached.get('SELECT picks, submitted_at FROM predictions WHERE season = ? AND race_slug = ? AND player_id = ?', key)]);
+            db.cached.get('SELECT picks, submitted_at, chosen_at FROM predictions WHERE season = ? AND race_slug = ? AND player_id = ?', key)]);
         // Imported picks can be newer than a draft that was never sent.
         const draft = stored && (!sent || Date.parse(stored.saved_at) >= Date.parse(sent.submitted_at)) ? stored : null;
         const known = cleanPicks(Object.fromEntries(Object.entries(changes).map(([field, change]) => [field, change?.value])));
         const next = applyChanges({
             values: cleanPicks(JSON.parse((draft || sent)?.picks || '{}')), times: JSON.parse(draft?.changed || '{}'),
-            floor: Date.parse((draft && !draft.changed ? draft.saved_at : sent?.submitted_at) || 0) || 0, now: now(),
+            floor: Date.parse((draft && !draft.changed ? draft.saved_at : sent?.chosen_at || sent?.submitted_at) || 0) || 0, now: now(),
             changes: Object.fromEntries(Object.keys(known).filter(field => Object.hasOwn(changes, field)).map(field => [field, { value: known[field], at: changes[field]?.at }]))
         });
         const at = next.applied ? timestamp() : draft?.saved_at || sent?.submitted_at || timestamp();
@@ -116,10 +136,9 @@ function createLeague({ db, calendar, players, season, seasonData, now = Date.no
             const race = await openRace(receivedAt, raw?.race_slug);
             const picks = checked(raw, race);
             await requirePlaying(playerId);
-            await playerTurn(playerId, () => db.batch([...pickStatements(race, playerId, picks, 'player-submit'),
-                { sql: 'DELETE FROM drafts WHERE season = ? AND race_slug = ? AND player_id = ?', args: [season, race.slug, playerId] }]));
+            const stored = await playerTurn(playerId, () => storeSubmission(playerId, race, picks, raw.chosen_at));
             onChange('prediction-submit');
-            return timestamp();
+            return stored;
         },
 
         async mine(playerId) {

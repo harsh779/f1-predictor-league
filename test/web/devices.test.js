@@ -68,10 +68,39 @@ test('two devices of one person in Chrome', { skip: !chromium && 'playwright-cor
     await phone.route('**/predict', async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.continue().catch(() => {}); });
     await choose(phone, 'p1', first); await phone.getByRole('button', { name: 'Submit changes' }).click();
     await phone.waitForTimeout(500); await choose(phone, 'p2', second);
-    await phone.getByText(/without the change you just made/).waitFor(); await phone.getByText(/Draft saved/).waitFor();
+    await phone.getByText(/without the change made after/).waitFor(); await phone.getByText(/Draft saved/).waitFor();
     assert.equal((await stored(me, '/api/my-prediction')).p1, first); assert.equal((await stored(me, '/api/my-prediction')).p2, full.p2);
     const draft = await stored(me, '/api/draft-picks'); assert.deepEqual([draft.p1, draft.p2], [first, second]);
     await go(phone, 'home'); await go(phone, 'predict'); assert.match(await phone.innerText('#pick-p2'), new RegExp(second));
+    assert.deepEqual(phone.problems, []); await phone.context().close();
+  });
+
+  await t.test('a slow draft never holds a submission, and what was on the screen is submitted', async () => {
+    const [,,,, me] = players; const full = picksFor(me, calendar[0]); await app.post('/predict', full, { as: me });
+    const phone = await device(me); const used = new Set(['p1', 'p2', 'p3', 'p10', 'p11', 'p21', 'p22'].map(id => full[id]));
+    const [first, second] = ['George Russell', 'Lando Norris', 'Max Verstappen', 'Charles Leclerc', 'Lewis Hamilton', 'Oscar Piastri', 'Carlos Sainz', 'Pierre Gasly', 'Esteban Ocon', 'Oliver Bearman', 'Liam Lawson'].filter(name => !used.has(name));
+    await phone.route('**/api/draft-picks', async route => { if (route.request().method() !== 'POST') return route.continue(); await new Promise(resolve => setTimeout(resolve, 2500)); return route.continue().catch(() => {}); });
+    await app.post('/api/draft-picks', { race_slug: calendar[0].slug, changes: { p2: { value: second, at: app.world.now } } }, { as: me }); // the laptop, unknown to the phone
+    await choose(phone, 'p1', first); await phone.waitForTimeout(500);
+    let left; phone.on('request', request => { if (request.url().endsWith('/predict')) left = Date.now(); });
+    const tapped = Date.now(); await phone.getByRole('button', { name: 'Submit changes' }).click(); await phone.getByText(/^Submitted \d/).waitFor();
+    assert.ok(left - tapped < 1000, `left after ${left - tapped} ms`);
+    await phone.waitForTimeout(2800); // the slow draft arrives after the submission
+    const mine = await stored(me, '/api/my-prediction'); assert.deepEqual([mine.p1, mine.p2], [first, full.p2]);
+    assert.match(await phone.innerText('#pick-p2'), new RegExp(full.p2)); assert.equal(await phone.locator('.submit-bar button').innerText(), 'Submitted');
+    assert.deepEqual(phone.problems, []); await phone.context().close();
+  });
+
+  await t.test('leaving and coming back while a submission is on its way keeps the last choice', async () => {
+    const [,,,,, me] = players; const full = picksFor(me, calendar[0]); await app.post('/predict', full, { as: me });
+    const phone = await device(me); const used = new Set(['p1', 'p2', 'p3', 'p10', 'p11', 'p21', 'p22'].map(id => full[id]));
+    const [first, second, third] = ['George Russell', 'Lando Norris', 'Max Verstappen', 'Charles Leclerc', 'Lewis Hamilton', 'Oscar Piastri', 'Carlos Sainz', 'Pierre Gasly', 'Esteban Ocon', 'Oliver Bearman', 'Liam Lawson'].filter(name => !used.has(name));
+    await phone.route('**/predict', async route => { await new Promise(resolve => setTimeout(resolve, 4500)); await route.continue().catch(() => {}); });
+    await choose(phone, 'p1', first); await phone.getByRole('button', { name: 'Submit changes' }).click(); await choose(phone, 'p2', second);
+    await go(phone, 'home'); await go(phone, 'predict'); await choose(phone, 'p2', third);
+    await phone.waitForTimeout(5200);
+    assert.equal((await stored(me, '/api/my-prediction')).p1, first); assert.equal((await stored(me, '/api/draft-picks')).p2, third);
+    await go(phone, 'home'); await go(phone, 'predict'); assert.match(await phone.innerText('#pick-p2'), new RegExp(third));
     assert.deepEqual(phone.problems, []); await phone.context().close();
   });
 

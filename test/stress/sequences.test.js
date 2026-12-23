@@ -41,7 +41,7 @@ async function sequence(seed, t) {
         play: () => post('/api/play', {}, any(people)),
         draft: () => post('/api/draft-picks', roll() < 0.5 ? picks(now()) : { p1: any(names), race_slug: now().slug }, any(people)),
         change: () => post('/api/draft-picks', { race_slug: now().slug, changes: Object.fromEntries([any(['p1', 'p2', 'p22', 'c1', 'w_race_loser']), any(['p3', 'p10'])].map(id => [id, { value: roll() < 0.1 ? null : id === 'c1' ? any(teams) : any(names), at: app.world.now - Math.floor(roll() * 90_000) }])) }, any(people)),
-        submit: () => post('/predict', picks(now()), any(people)),
+        submit: () => post('/predict', { ...picks(now()), chosen_at: app.world.now - Math.floor(roll() * 60_000) }, any(people)),
         champions: () => post('/api/season-picks', { season_driver: any(names), season_constructor: any(teams) }, any(people)),
         profile: () => post('/api/profile', { name: `${any(['Ace', 'Kay', 'Zed', 'Moe'])} ${Math.floor(roll() * 6)}`, color: any([null, '#c8102e', '#f2b705']), number: any([null, 1, 2, 3, 4]) }, any(people)),
         device: () => post('/api/push/subscribe', { subscription: { endpoint: `https://fcm.googleapis.com/fcm/send/${Math.floor(roll() * 5)}`, keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } } }, any(people)),
