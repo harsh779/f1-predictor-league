@@ -161,7 +161,7 @@ After changing data by hand, for example with `scripts/restore-backup.js`, resta
 
 **The font is part of the app.** Before, the first text waited for Google's servers, which also learned about every visit.
 
-**The database connection stays open** (`steadyConnection` in `src/db.js`, used every 25 seconds by `server.js`). Node closes a connection after four quiet seconds. In a small league nearly everybody comes after four quiet seconds: measured on the live app, a request took 250 ms on an open connection and 580 ms after a pause.
+**While somebody uses the app, the database connection stays in use** (`keepWarm` in `src/db.js`): a tiny question every three seconds, until two minutes after the last request. Measured on the live app, a request took 250 ms on an open connection and 580 ms after a pause. The database closes a connection after about five quiet seconds, Node after four. Rejected after one failed request in production on 2026-12-23: keeping a quiet connection for longer. The database closes it anyway, and a request that meets the closing fails.
 
 ## 2026-12-23: Speed limits as tests
 

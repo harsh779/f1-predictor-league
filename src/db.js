@@ -1,7 +1,6 @@
 'use strict';
 
 const { createClient } = require('@libsql/client');
-const { Agent, fetch } = require('undici');
 
 /** Thin wrapper that keeps query code short and transactions impossible to leak. */
 function wrap(executor) {
@@ -72,22 +71,28 @@ function rememberReads({ all, now = Date.now, startsAt = now() + 3 * 60_000 }) {
 }
 
 /**
- * Node closes a connection after four quiet seconds, and in a small league nearly everybody comes after four quiet
- * seconds: they waited for a new connection first, 280 ms measured. This one stays open; server.js uses it regularly.
+ * Keeps the database connection in use while somebody uses the app. The database closes a connection after about five
+ * quiet seconds and Node, to be safe, after four. The next request then waited for a new one first, 280 ms measured.
+ * Never keep a quiet connection for longer instead: a request that meets the closing fails.
  */
-function steadyConnection() {
-    const dispatcher = new Agent({ keepAliveTimeout: 2 * 60_000, keepAliveMaxTimeout: 10 * 60_000, connect: { timeout: 10_000 }, headersTimeout: 30_000, bodyTimeout: 30_000, allowH2: false });
-    return {
-        fetch: async request => fetch(request.url, { method: request.method, headers: Object.fromEntries(request.headers), body: request.method === 'GET' ? undefined : Buffer.from(await request.arrayBuffer()), dispatcher }),
-        close: () => dispatcher.close().catch(() => {})
+function keepWarm({ ask, now = Date.now, everyMs = 3000, forMs = 2 * 60_000 }) {
+    let until = 0; let timer = null;
+    const tick = async () => {
+        await ask().catch(() => {}); // the next real request reports a problem
+        timer = now() < until ? setTimeout(tick, everyMs) : null;
+        timer?.unref();
+    };
+    /** Called for every request. */
+    return () => {
+        until = now() + forMs;
+        if (!timer) { timer = setTimeout(tick, 0); timer.unref(); }
     };
 }
 
 const sqlOf = statement => (typeof statement === 'string' ? statement : statement.sql);
 
 function openDatabase({ now, rememberFrom, ...options }) {
-    const connection = steadyConnection();
-    const client = createClient({ ...options, fetch: connection.fetch });
+    const client = createClient(options);
     const direct = wrap(client);
     const { cached, writes } = rememberReads({ all: (sql, args) => db.all(sql, args), now, startsAt: rememberFrom });
     const db = {
@@ -110,9 +115,9 @@ function openDatabase({ now, rememberFrom, ...options }) {
                 tx.close(); // rolls back when commit was not reached
             }
         }),
-        close: () => { client.close(); connection.close(); }
+        close: () => client.close()
     };
     return db;
 }
 
-module.exports = { openDatabase, rememberReads };
+module.exports = { openDatabase, rememberReads, keepWarm };

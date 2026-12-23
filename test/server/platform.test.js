@@ -238,18 +238,26 @@ test('answers are remembered until their table is written, never across a write,
     before = trips; clock += 12 * 60 * 60_000; await ask(); assert.equal(trips, before + 1, 'half a day at most');
 });
 
-test('the database connection stays open while nobody asks', async t => {
-    const http = require('http'); const { openDatabase } = require('../../src/db');
-    let connections = 0;
-    const server = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.setHeader('content-type', 'application/json'); res.setHeader('connection', 'keep-alive'); /* without a hint how long, like the real one */ res.end(req.url === '/v3-protobuf' ? '' : JSON.stringify({ baton: null, base_url: null, results: [{ type: 'ok', response: { type: 'execute', result: { cols: [{ name: 'ok' }], rows: [[{ type: 'integer', value: '1' }]], affected_row_count: 0, last_insert_rowid: null } } }, { type: 'ok', response: { type: 'close' } }] })); }); });
-    server.keepAliveTimeout = 60_000; server.on('connection', () => { connections += 1; });
+test('while somebody uses the app the database connection stays open, and afterwards nothing is asked', async t => {
+    const http = require('http'); const { openDatabase, keepWarm } = require('../../src/db');
+    let connections = 0; let asked = 0; let broken = 0;
+    const answer = JSON.stringify({ baton: null, base_url: null, results: [{ type: 'ok', response: { type: 'execute', result: { cols: [{ name: 'ok' }], rows: [[{ type: 'integer', value: '1' }]], affected_row_count: 0, last_insert_rowid: null } } }, { type: 'ok', response: { type: 'close' } }] });
+    const server = http.createServer((req, res) => { asked += 1; req.resume(); req.on('end', () => { res.setHeader('content-type', 'application/json'); res.setHeader('connection', 'keep-alive'); res.end(req.url === '/v3-protobuf' ? '' : answer); }); });
+    server.keepAliveTimeout = 5000; // like the real one, which does not say so either
+    server.on('connection', () => { connections += 1; });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => { server.closeAllConnections(); server.close(); });
     const db = openDatabase({ url: `http://127.0.0.1:${server.address().port}` }); t.after(() => db.close());
-    assert.deepEqual(await db.get('SELECT 1 AS ok'), { ok: 1 });
+    const request = keepWarm({ ask: () => db.get('SELECT 1 AS ok').catch(error => { broken += 1; throw error; }), forMs: 7000 });
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    request(); await sleep(300);
     const used = connections;
-    await new Promise(resolve => setTimeout(resolve, 5500)); // Node alone gives up after four seconds
-    await db.get('SELECT 1 AS ok');
-    assert.equal(connections, used);
+    await sleep(6500); request(); request();
+    assert.deepEqual(await db.get('SELECT 1 AS ok'), { ok: 1 });
+    assert.equal(connections, used); assert.equal(broken, 0);
+    await sleep(9500); const quiet = asked; await sleep(4000);
+    assert.equal(asked, quiet, 'nobody is there any more');
+    request(); await sleep(300);
+    assert.equal(asked, quiet + 1, 'and it starts again with the next person');
 });
 
 test('showing the league again asks the database nothing', async t => {
