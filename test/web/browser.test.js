@@ -163,13 +163,14 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
   await t.test('screens show what is saved at once, then what is new, and a wrong copy never stays', async () => {
     const page = await open('#/standings');
     await go(page, 'calendar'); await go(page, 'home');
-    // The server is slow now. What was seen before must be there without waiting.
-    mock.state.slow = 1500;
+    // The server is slow now. What was seen before must be there without waiting. The answer takes far longer than a slow
+    // test computer can stall, so only the saved copy can be early enough: a stall is not mistaken for waiting.
+    mock.state.slow = 6000;
     for (const [id, what] of [['standings', '.table-league'], ['calendar', '.calendar'], ['home', '.hero h1']]) {
       const started = Date.now();
       await page.evaluate(h => { location.hash = h; }, `#/${id}`);
       await page.locator(`.screen-${id} ${what}`).waitFor();
-      assert.ok(Date.now() - started < 700, `${id} took ${Date.now() - started} ms`);
+      assert.ok(Date.now() - started < 4000, `${id} took ${Date.now() - started} ms`);
     }
     // The answer takes far longer than a slow test computer needs to start the app: only the saved copy can be this early.
     mock.state.slow = 6000;
