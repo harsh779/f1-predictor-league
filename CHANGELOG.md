@@ -25,7 +25,7 @@ session that introduced the practice and back-fills that day's commits.
 - The first screen has a button to join with a code. A wrong code is reported at once, before signing in with Google.
 - Playing is confirmed once per season, with the consequences in view. Before that nobody is in the table or gets penalties.
 - Reminders as notifications on Android, iPhone and computers, for players who have not submitted.
-- Administrators get a notification when something breaks, and GitHub checks the app from outside.
+- Administrators get a notification when something breaks, and GitHub checks the app from outside. It reports no answer only when two machines in turn get none, and says who answered.
 - The raw feed of each session is recorded, to test with real data.
 - Admin can send a test message to Discord.
 - A privacy page, open without signing in.

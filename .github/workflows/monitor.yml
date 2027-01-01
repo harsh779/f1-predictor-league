@@ -1,39 +1,77 @@
-# Looks at the live app from outside. When it is down, or reports a problem with itself, an issue
-# is opened once and this run fails once, so GitHub tells the owner. The issue closes by itself.
+# Looks at the live app from outside. When it reports a problem with itself, or two machines in turn
+# get no answer from it, an issue is opened once and this run fails once, so GitHub tells the owner.
+# The issue closes by itself. The rules are in scripts/monitor.js.
+# GitHub starts scheduled runs when it has room, often hours late: this is not a minute-by-minute watch.
 name: Monitor
 on:
   schedule:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only look. Leave the issue alone.
+        type: boolean
+        default: false
+      app:
+        description: Address to look at, to try the monitor out
+        type: string
+        default: https://f1-predictor-league.onrender.com
 permissions:
-  issues: write
-  actions: write
+  contents: read
 concurrency: monitor
+env:
+  APP: ${{ inputs.app || 'https://f1-predictor-league.onrender.com' }}
 jobs:
   look:
     runs-on: ubuntu-latest
     timeout-minutes: 8
+    outputs:
+      state: ${{ steps.look.outputs.state }}
+      seen: ${{ steps.look.outputs.seen }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: look
+        name: Look at the app
+        run: node scripts/monitor.js look
+  look-again:
+    needs: look
+    if: needs.look.outputs.state == 'unreachable'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      seen: ${{ steps.look.outputs.seen }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Give it a few minutes
+        run: sleep 180
+      - id: look
+        name: Look at the app from another machine
+        run: node scripts/monitor.js look
+  tell:
+    needs: [look, look-again]
+    # Also when no second look was needed.
+    if: ${{ !cancelled() && needs.look.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      APP: https://f1-predictor-league.onrender.com
     steps:
-      - name: Look at the app
-        id: look
-        run: |
-          problem=
-          for attempt in 1 2 3; do
-            problem=
-            code=$(curl -s -m 60 -o answer.json -w '%{http_code}' "$APP/api/health") || code=000
-            [ "$code" = 200 ] && break
-            if [ "$code" = 503 ] && jq -e .problems answer.json > /dev/null 2>&1; then problem=$(jq -r '.problems | join(", ")' answer.json); else problem="no answer (HTTP $code)"; fi
-            sleep 45
-          done
-          echo "problem=$problem" >> "$GITHUB_OUTPUT"
-          echo "Result: ${problem:-everything works}"
-      - name: Tell the owner
+      - uses: actions/checkout@v4
+      - id: verdict
+        name: Decide
         env:
-          PROBLEM: ${{ steps.look.outputs.problem }}
+          FIRST: ${{ needs.look.outputs.seen }}
+          SECOND: ${{ needs.look-again.outputs.seen }}
+        run: node scripts/monitor.js verdict
+      - name: Tell the owner
+        if: ${{ !inputs.dry_run }}
+        env:
+          PROBLEM: ${{ steps.verdict.outputs.problem }}
         run: |
           title='The live app needs attention'
           issue=$(gh issue list --state open --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
@@ -42,9 +80,9 @@ jobs:
             exit 0
           fi
           if [ -n "$issue" ]; then echo "Already reported in issue $issue"; exit 0; fi
-          gh issue create --title "$title" --assignee "$GITHUB_REPOSITORY_OWNER" --body "Reported problem: $PROBLEM. What each one means: docs/OPERATIONS.md, When something breaks. This issue closes by itself."
+          gh issue create --title "$title" --assignee "$GITHUB_REPOSITORY_OWNER" --body-file issue.md
           exit 1
       - name: Keep this schedule active
         # GitHub pauses schedules of public repositories after 60 days without activity.
-        if: always()
+        if: ${{ !cancelled() }}
         run: gh api -X PUT "repos/$GH_REPO/actions/workflows/monitor.yml/enable" --silent || true

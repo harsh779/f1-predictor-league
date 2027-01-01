@@ -163,13 +163,14 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
   await t.test('screens show what is saved at once, then what is new, and a wrong copy never stays', async () => {
     const page = await open('#/standings');
     await go(page, 'calendar'); await go(page, 'home');
-    // The server is slow now. What was seen before must be there without waiting.
-    mock.state.slow = 1500;
+    // The server is slow now. What was seen before must be there without waiting. The answer takes far longer than a slow
+    // test computer can stall, so only the saved copy can be early enough: a stall is not mistaken for waiting.
+    mock.state.slow = 6000;
     for (const [id, what] of [['standings', '.table-league'], ['calendar', '.calendar'], ['home', '.hero h1']]) {
       const started = Date.now();
       await page.evaluate(h => { location.hash = h; }, `#/${id}`);
       await page.locator(`.screen-${id} ${what}`).waitFor();
-      assert.ok(Date.now() - started < 700, `${id} took ${Date.now() - started} ms`);
+      assert.ok(Date.now() - started < 4000, `${id} took ${Date.now() - started} ms`);
     }
     // The answer takes far longer than a slow test computer needs to start the app: only the saved copy can be this early.
     mock.state.slow = 6000;
@@ -192,7 +193,7 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
   await t.test('Predict opens at once and in place, and neither a slow answer nor another device costs a pick', async () => {
     const page = await open('#/predict', { draft: { p1: 'Max Verstappen', p2: 'Lando Norris' }, seasonPicks: { season_driver: 'Max Verstappen', season_constructor: 'McLaren' } });
     await go(page, 'home');
-    mock.state.slow = 1500;
+    mock.state.slow = 5000; // far longer than a stall, and still inside the eight seconds a step waits
     // Meanwhile another device changed the draft.
     mock.state.draft = { season: 2027, p1: 'George Russell', p2: 'Oscar Piastri', saved_at: new Date().toISOString() };
     mock.state.posts = [];
@@ -200,7 +201,7 @@ test('web app in Chrome', { skip: !chromium && 'playwright-core is not installed
     const started = Date.now();
     await page.evaluate(() => { location.hash = '#/predict'; });
     await page.locator('#pick-p1.is-set').waitFor();
-    assert.ok(Date.now() - started < 700, `Predict took ${Date.now() - started} ms`);
+    assert.ok(Date.now() - started < 4000, `Predict took ${Date.now() - started} ms`);
     assert.equal(await page.locator('.submit-bar button').isDisabled(), true, 'nothing is submitted before the server answered');
     await page.click('#pick-p1'); await choose(page, 'Charles Leclerc');
     assert.match(await page.innerText('#pick-p1'), /Charles Leclerc/);
