@@ -102,8 +102,17 @@ test('a season with a simulated Formula 1', { skip: !available && 'f1-live-api i
             laps: 8,
             during: async () => {
                 sim.brokenPages.add('japan');
+                // The app may keep the data service's status for a second, and a board made from it for another.
+                // Something that read it just before the session went live, like the health check, is still served until then.
+                await sleep(2100);
                 const boards = await Promise.all(Array.from({ length: 100 }, () => app('GET', '/api/live/board')));
-                assert.ok(boards.every(board => board.status === 200 && board.json.live));
+                const bad = {};
+                for (const { status, json } of boards) {
+                    if (status === 200 && json?.live) continue;
+                    const kind = `HTTP ${status}, ${json?.code || `live ${json?.live}, session ${json?.status?.session?.SessionStatus}`}`;
+                    bad[kind] = (bad[kind] || 0) + 1;
+                }
+                assert.deepEqual(bad, {}, `Some of the 100 boards were not live. Data service: ${JSON.stringify(await api('/status')).slice(0, 300)}`);
                 await boardMatches();
                 await liveScreen();
             },
