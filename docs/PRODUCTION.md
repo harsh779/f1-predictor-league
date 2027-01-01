@@ -29,7 +29,7 @@ workspace can use up the rest, and then Render stops all of them, the league inc
 
 ## Monitoring
 
-`/api/health` is checked from GitHub every 15 minutes. See OPERATIONS.md, When something breaks.
+`/api/health` is checked from GitHub a few times a day. See OPERATIONS.md, When something breaks.
 
 ## Free data
 

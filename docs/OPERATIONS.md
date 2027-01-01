@@ -69,12 +69,14 @@ Send a test in **More** shows whether a device receives them. Some Android phone
 ## When something breaks
 
 Administrators with notifications on get a message when a problem starts and when it is solved. Turn them on in More.
-From outside, GitHub looks at the app every 15 minutes, sometimes later (`.github/workflows/monitor.yml`). It opens an issue and GitHub emails the owner.
+From outside, GitHub looks at the app (`.github/workflows/monitor.yml`). It is asked to every 15 minutes, but starts such runs when it has room: from 22 December 2026 to
+1 January 2027 they were 3.5 to 10 hours apart. A problem the app reports itself counts at once. No answer counts only when a second machine, some minutes later, gets none
+either. Then it opens an issue, with who answered, and GitHub emails the owner.
 `/api/health` shows the current problems:
 
 | Code | Meaning | What to do |
 |---|---|---|
-| `no answer` | The app is down | Render, Logs. Check Billing: free hours or data may be used up |
+| `no answer` | Two machines got no healthy answer | Open the address yourself. The issue shows who answered. Then Render, Logs, and Billing: free hours or data may be used up |
 | `live-data` | A session is on, but Formula 1 sends nothing | Wait 10 minutes: the session may be cancelled. Then see PRODUCTION.md, If Formula 1 refuses this host |
 | `data-service` | The built-in F1 data service does not answer | It restarts by itself. If it stays, restart the app in Render |
 | `scoring-...` | A race is not scored eight hours after its start | Admin shows the reason. Enter results if needed |
